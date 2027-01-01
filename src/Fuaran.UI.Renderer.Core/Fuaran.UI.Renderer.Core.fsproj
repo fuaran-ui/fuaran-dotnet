@@ -89,12 +89,11 @@
   <ItemGroup>
     <!-- Phase 1890: PreparedSources is internal to the resolver; its render-scope laws are read from the suite. -->
     <InternalsVisibleTo Include="Fuaran.UI.Tests" />
+    <!-- Phase 3359: Fuaran.UI.Renderer's ComputeHost + Render coordinate lazy evaluator demand without widening public plumbing. -->
+    <InternalsVisibleTo Include="Fuaran.UI.Renderer" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
-    <!-- Phase 2539 — opt-in local pipeline evaluator (DerivationEval, RecipeEval, QueryEvaluator);
-         consumed here until Phase 3359 decouples BindingResolver behind an injectable seam. -->
-    <ProjectReference Include="..\Fuaran.UI.Query\Fuaran.UI.Query.fsproj" />
     <!-- Phase 2517 — the operable-surface derivation (FSharp.Core + Fuaran.UI only):
          a node that declares an affordance is annotated from it on both pipelines. -->
     <ProjectReference Include="..\Fuaran.UI.Operability\Fuaran.UI.Operability.fsproj" />

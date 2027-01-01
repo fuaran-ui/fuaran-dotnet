@@ -91,6 +91,8 @@ let private mountedWith
     (tree: Node<Msg>)
     (check: obj -> unit)
     : unit =
+    let priorEvaluator = BindingResolver.currentComputeEvaluator ()
+    ComputeHost.register (ComputeHost.ofBundle QueryEvaluator.bundle)
     let container = newContainer ()
     let root = createRoot container
 
@@ -105,6 +107,10 @@ let private mountedWith
     finally
         flushSync (fun () -> rootUnmount root)
         removeContainer container
+
+        match priorEvaluator with
+        | Some ev -> ComputeHost.register ev
+        | None -> ComputeHost.clear ()
 
 let tests =
     testList

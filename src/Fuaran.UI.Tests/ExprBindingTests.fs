@@ -332,4 +332,69 @@ let oneAlgebra =
               match viaExpr, viaTransform with
               | BindingResolver.Resolved a, BindingResolver.Resolved b -> Expect.equal a b "the two routes agree"
               | a, b -> failtestf "expected both to resolve; Expr = %A, Transform = %A" a b
+          }
+
+          test
+              "Phase 3359 — .NET default evaluator is synchronous out of the box and BindingSources.withComputeEvaluator overrides it" {
+              Expect.isSome
+                  (BindingResolver.currentComputeEvaluator ())
+                  ".NET wires the synchronous compute evaluator automatically"
+
+              let mutable prepareCalls = 0
+              let mutable evalPreparedCalls = 0
+              let inner = BindingResolver.defaultComputeEvaluator
+
+              let spy =
+                  { new BindingResolver.IComputeEvaluator with
+                      member _.Prepare(t) =
+                          prepareCalls <- prepareCalls + 1
+                          inner.Prepare(t)
+
+                      member _.ToTable(p) = inner.ToTable(p)
+
+                      member _.EvalPrepared(resolve, env, pipeline, prepared) =
+                          evalPreparedCalls <- evalPreparedCalls + 1
+                          inner.EvalPrepared(resolve, env, pipeline, prepared)
+
+                      member _.EvalPipeline(resolve, env, pipeline, input) =
+                          inner.EvalPipeline(resolve, env, pipeline, input)
+
+                      member _.FormatError(error) = inner.FormatError(error) }
+
+              let customSources =
+                  sources [ "form.q", nn 6.0 ] |> BindingResolver.withComputeEvaluator spy
+
+              // Propagate through StateSeeds.apply to verify record clones retain the override:
+              let dummyTree =
+                  Fuaran.badge
+                      "t1"
+                      { Defaults.badge with
+                          Label = TextSource.Bound(Binding.State("seedKey", Some "seeded")) }
+
+              let seededSources = StateSeeds.apply dummyTree customSources
+
+              let expr =
+                  Fuaran.Compute.Binary(Fuaran.Compute.Mul, Fuaran.Compute.ColExpr.Param "q", num 7.0)
+
+              let ps = [ param "q" (Binding.State("form.q", None)) ]
+
+              number seededSources expr (Some ps)
+              |> expectFloat "overridden evaluator computes 6 * 7 = 42" 42.0
+
+              Expect.isGreaterThan evalPreparedCalls 0 "per-BindingSources spy evaluator ran instead of process default"
+
+              let freshTable: Fuaran.Core.Table =
+                  { Schema = [ Fuaran.Core.Field.create "v" Fuaran.Core.FloatType ]
+                    Columns =
+                      [ Fuaran.Core.Column.ofFloats "v" (Fuaran.Core.Vector.ofList [ 21.0 ]) Fuaran.Core.AllValid ] }
+
+              match
+                  BindingResolver.resolveScalarFloat
+                      seededSources
+                      (Binding.Transform(TransformSource.Data(Fuaran.Core.Embedded freshTable), [], None))
+              with
+              | BindingResolver.Resolved v -> Expect.equal v 21.0 "fresh table resolved through spy"
+              | other -> failtestf "expected Resolved 21.0, got %A" other
+
+              Expect.isGreaterThan prepareCalls 0 "PreparedSources.prepareWith used the overridden evaluator"
           } ]

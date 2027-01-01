@@ -2283,7 +2283,9 @@ module RenderContext =
             |> Map.fold (fun acc k v -> Map.add k v acc) ctx.Sources.State
 
         { ctx with
-            Sources = { ctx.Sources with State = scopedState }
+            Sources =
+                { ctx.Sources with State = scopedState }
+                |> BindingResolver.propagateComputeEvaluator ctx.Sources
             Policy = { ctx.Policy with Scope = Some scopeId } }
 
 // ─── Reactive key collection (Phase 106; one walk since Phase 2069) ─────────
@@ -7192,6 +7194,8 @@ and private renderMemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Rende
     // stamps a per-node copy of the context there.
     // Skip SubtreeMemo while expanding fragments so every expanded node counts
     // against the render-wide MaxNodes budget rather than returning cached elements.
+    // Phase 3359: a node waiting on lazy compute-evaluator loading (`pending = true`)
+    // is never cached in SubtreeMemo so resolution always paints the evaluated DOM.
     if ctx.SubtreeMemo && ctx.ActionSink.IsNone && Set.isEmpty ctx.ExpandingFragments then
         let generation = StateStore.generation ()
         let env = box (SubtreeMemo.envOf ctx) |> Unchecked.nonNull
@@ -7199,17 +7203,58 @@ and private renderMemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Rende
         match SubtreeMemo.hit (SubtreeMemo.tryGet (box node)) env generation with
         | Some element -> element
         | None ->
-            let element = renderUnmemoised ctx node
+            let element, pending = renderUnmemoisedTracked ctx node
 
-            SubtreeMemo.set
-                (box node)
-                { Context = env
-                  Generation = generation
-                  Element = element }
+            if not pending then
+                SubtreeMemo.set
+                    (box node)
+                    { Context = env
+                      Generation = generation
+                      Element = element }
 
             element
     else
-        renderUnmemoised ctx node
+        fst (renderUnmemoisedTracked ctx node)
+
+and private renderUnmemoisedTracked (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : RenderedElement * bool =
+#if FABLE_COMPILER
+    if BindingResolver.tryComputeEvaluatorOf ctx.Sources |> Option.isSome then
+        renderUnmemoised ctx node, false
+    else
+        let savedDemand = BindingResolver.beginComputeDemandScope ()
+        let element = renderUnmemoised ctx node
+        let hitDemand = BindingResolver.endComputeDemandScope savedDemand
+
+        if hitDemand then
+            let capturedFrame = activeFrame
+            let capturedDepth = RenderDepth.current ()
+
+            let replay () =
+                let savedFrame = activeFrame
+                let savedEntering = enteringNode
+                let savedDepth = RenderDepth.current ()
+                activeFrame <- capturedFrame
+                enteringNode <- None
+                RenderDepth.set capturedDepth
+
+                let replayCtx =
+                    match capturedFrame with
+                    | Some frame -> { ctx with Sources = frame.Sources() }
+                    | None -> ctx
+
+                try
+                    renderUnmemoised replayCtx node
+                finally
+                    activeFrame <- savedFrame
+                    enteringNode <- savedEntering
+                    RenderDepth.set savedDepth
+
+            ComputeHost.renderPending replay element, true
+        else
+            element, false
+#else
+    renderUnmemoised ctx node, false
+#endif
 
 and private renderUnmemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : RenderedElement =
     let depth = RenderDepth.current () + 1
@@ -7578,11 +7623,14 @@ let private withLiveState (sources: BindingResolver.BindingSources) : BindingRes
     // Query twin (Phase 428): merge the live `QueryStore` values (declarative `Call … into
     // Query` results) over `sources.QueryResults` (store wins) so a written slot flows to every
     // `Binding.Query` reader.
-    if QueryStore.isEmpty () then
-        withSelections
-    else
-        { withSelections with
-            QueryResults = QueryStore.overlayOnto withSelections.QueryResults }
+    let merged =
+        if QueryStore.isEmpty () then
+            withSelections
+        else
+            { withSelections with
+                QueryResults = QueryStore.overlayOnto withSelections.QueryResults }
+
+    BindingResolver.propagateComputeEvaluator sources merged
 
 #if FABLE_COMPILER
 /// The live, seeded sources of one surface, rebuilt only when a store has been

@@ -113,8 +113,10 @@ let applyFacts<'Msg>
         else
             { sources with
                 State = sources.State |> Map.fold (fun acc k v -> Map.add k v acc) facts.StateSeeds }
+            |> BindingResolver.propagateComputeEvaluator sources
 
     applySelections node facts.SelectionSeeds seeded
+    |> BindingResolver.propagateComputeEvaluator sources
 
 /// `applyFacts` over a walk of `node` made for this call.
 let apply<'Msg> (node: Node<'Msg>) (sources: BindingResolver.BindingSources) : BindingResolver.BindingSources =

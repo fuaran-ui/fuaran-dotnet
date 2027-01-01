@@ -90,6 +90,191 @@ type BindingSources = Fuaran.UI.BindingSources
 /// `BindingResolver.empty` call site is untouched.
 let empty: BindingSources = Fuaran.UI.BindingSources.empty
 
+// ─── Phase 3359 (D110) — injectable compute-evaluator seam ─────────────────────
+//
+// `Fuaran.UI.Renderer.Core` depends only on `Fuaran.UI` and the Compute algebra
+// and delta types kept by Phase 2539. Direct calls to `Fuaran.Compute.DataFrame`
+// evaluator entry points (`prepare`, `toTable`, `evalPrepared`,
+// `evalPipelineWithInEnv`) are routed through `IComputeEvaluator` so Fable
+// client entry chunks that evaluate no `Binding.Transform` or `Binding.Expr`
+// carry zero evaluator bytes.
+//
+// Resolution order for a `BindingSources` value:
+//   1. Per-`BindingSources` override installed via `withComputeEvaluator`
+//      (held in a weak table keyed on `BindingSources` object identity and
+//      propagated across internal record clones).
+//   2. Process-default evaluator installed via `registerComputeEvaluator`
+//      (pre-wired synchronously on `.NET` under `#if !FABLE_COMPILER`, and
+//      installed on demand by `Fuaran.UI.Renderer.ComputeHost` under Fable).
+
+/// Injectable compute-evaluator witness (Phase 3359, D110).
+type IComputeEvaluator =
+    /// Prepare a `Table` once for repeated pipeline evaluations (`DataFrame.prepare`).
+    abstract Prepare: table: Fuaran.Core.Table -> Fuaran.Compute.Prepared
+    /// Project a `Prepared` source back to its underlying `Table` (`DataFrame.toTable`).
+    abstract ToTable: prepared: Fuaran.Compute.Prepared -> Fuaran.Core.Table
+
+    /// Evaluate `pipeline` over a `Prepared` source with `resolve` and scalar `env`.
+    abstract EvalPrepared:
+        resolve: (string -> Result<Fuaran.Core.Table, Fuaran.Compute.EvalError>) *
+        env: Map<string, Fuaran.Core.Cell> *
+        pipeline: Fuaran.Compute.Transform list *
+        prepared: Fuaran.Compute.Prepared ->
+            Result<Fuaran.Core.Table, Fuaran.Compute.EvalError>
+
+    /// Evaluate `pipeline` over a `Table` with `resolve` and scalar `env`.
+    abstract EvalPipeline:
+        resolve: (string -> Result<Fuaran.Core.Table, Fuaran.Compute.EvalError>) *
+        env: Map<string, Fuaran.Core.Cell> *
+        pipeline: Fuaran.Compute.Transform list *
+        input: Fuaran.Core.Table ->
+            Result<Fuaran.Core.Table, Fuaran.Compute.EvalError>
+
+    /// Format an `EvalError` identically to `DataFrame.errorString`.
+    abstract FormatError: error: Fuaran.Compute.EvalError -> string
+
+/// Adapt an [[IComputeEvaluator]] to `Fuaran.UI.Derivation.PipelineEvaluator`
+/// for `Derivation.traceWith` and `Recipe.*With`.
+let pipelineEvaluatorOf (evaluator: IComputeEvaluator) : Fuaran.UI.Derivation.PipelineEvaluator =
+    fun resolve env pipeline input ->
+        evaluator.EvalPipeline(resolve, env, pipeline, input)
+        |> Result.mapError evaluator.FormatError
+
+[<Literal>]
+let private noComputeEvaluatorMessage =
+    "No compute evaluator is registered (install one via BindingResolver.registerComputeEvaluator, BindingResolver.withComputeEvaluator, or Fuaran.UI.Renderer.ComputeHost)"
+
+#if !FABLE_COMPILER
+/// The synchronous reference compute evaluator on `.NET`, backed by
+/// `Fuaran.Compute.DataFrame` (Phase 3359). Excluded under `#if FABLE_COMPILER`
+/// so browser client bundles emit zero static `DataFrame.fs.js` imports.
+let defaultComputeEvaluator: IComputeEvaluator =
+    { new IComputeEvaluator with
+        member _.Prepare(table) = Fuaran.Compute.DataFrame.prepare table
+
+        member _.ToTable(prepared) =
+            Fuaran.Compute.DataFrame.toTable prepared
+
+        member _.EvalPrepared(resolve, env, pipeline, prepared) =
+            Fuaran.Compute.DataFrame.evalPrepared resolve env pipeline prepared
+
+        member _.EvalPipeline(resolve, env, pipeline, input) =
+            Fuaran.Compute.DataFrame.evalPipelineWithInEnv resolve env pipeline input
+
+        member _.FormatError(error) =
+            Fuaran.Compute.DataFrame.errorString error }
+
+let mutable private processComputeEvaluator: IComputeEvaluator option =
+    Some defaultComputeEvaluator
+
+let private sourcesEvaluators =
+    System.Runtime.CompilerServices.ConditionalWeakTable<BindingSources, IComputeEvaluator>()
+
+let private trySourcesEvaluator (sources: BindingSources) : IComputeEvaluator option =
+    match sourcesEvaluators.TryGetValue sources with
+    | true, evaluator -> Some evaluator
+    | _ -> None
+
+let private setSourcesEvaluator (sources: BindingSources) (evaluator: IComputeEvaluator) : unit =
+    sourcesEvaluators.AddOrUpdate(sources, evaluator)
+#else
+let mutable private processComputeEvaluator: IComputeEvaluator option = None
+
+[<Fable.Core.Emit("new WeakMap()")>]
+let private newEvalWeakMap () : obj = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("($0.get($1) ?? null)")>]
+let private evalWeakGet (_map: obj) (_key: obj) : obj = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("$0.set($1, $2)")>]
+let private evalWeakSet (_map: obj) (_key: obj) (_value: obj) : unit = Fable.Core.Util.jsNative
+
+let private sourcesEvaluators: obj = newEvalWeakMap ()
+
+let private trySourcesEvaluator (sources: BindingSources) : IComputeEvaluator option =
+    let held = evalWeakGet sourcesEvaluators (box sources)
+
+    if isNull held then
+        None
+    else
+        Some(unbox<IComputeEvaluator> held)
+
+let private setSourcesEvaluator (sources: BindingSources) (evaluator: IComputeEvaluator) : unit =
+    evalWeakSet sourcesEvaluators (box sources) (box evaluator)
+#endif
+
+/// Register the process-default [[IComputeEvaluator]] (Phase 3359).
+let registerComputeEvaluator (evaluator: IComputeEvaluator) : unit =
+    processComputeEvaluator <- Some evaluator
+
+/// Clear the process-default [[IComputeEvaluator]] (Phase 3359). Primarily for
+/// tests verifying absent-evaluator behaviour or browser lazy loading.
+let clearComputeEvaluator () : unit = processComputeEvaluator <- None
+
+/// Inspect the currently registered process-default [[IComputeEvaluator]].
+let currentComputeEvaluator () : IComputeEvaluator option = processComputeEvaluator
+
+#if !FABLE_COMPILER
+/// Restore the `.NET` synchronous default [[IComputeEvaluator]].
+let resetComputeEvaluator () : unit =
+    processComputeEvaluator <- Some defaultComputeEvaluator
+#endif
+
+/// Return a `BindingSources` clone bound to a specific [[IComputeEvaluator]],
+/// overriding the process default for resolutions over those sources (Phase 3359).
+let withComputeEvaluator (evaluator: IComputeEvaluator) (sources: BindingSources) : BindingSources =
+    let cloned = { sources with State = sources.State }
+    setSourcesEvaluator cloned evaluator
+    cloned
+
+/// Resolve the active [[IComputeEvaluator]] for `sources` (per-`BindingSources`
+/// override first, then process default).
+let tryComputeEvaluatorOf (sources: BindingSources) : IComputeEvaluator option =
+    match trySourcesEvaluator sources with
+    | Some _ as overridden -> overridden
+    | None -> processComputeEvaluator
+
+/// Propagate any per-`BindingSources` evaluator override from `from` onto
+/// `into` when an internal pass clones the record.
+let internal propagateComputeEvaluator (from: BindingSources) (into: BindingSources) : BindingSources =
+    if not (obj.ReferenceEquals(from, into)) then
+        match trySourcesEvaluator from with
+        | Some evaluator -> setSourcesEvaluator into evaluator
+        | None -> ()
+
+    into
+
+// Demand tracking between `BindingResolver` and `Fuaran.UI.Renderer.ComputeHost`:
+// when a browser host has armed the lazy dynamic-import loader and a render
+// encounters a `Binding.Transform` or `Binding.Expr` with no evaluator available,
+// resolution reports `NotResolved` (preventing false `RenderFailureTelemetry`)
+// and records demand so `Render.fs` wraps that node in a pending boundary that
+// triggers the dynamic `import()` once and re-renders on arrival.
+let mutable private asyncComputeLoaderAvailable = false
+let mutable private computeDemandHit = false
+
+let internal setAsyncComputeLoaderAvailable (available: bool) : unit =
+    asyncComputeLoaderAvailable <- available
+
+let internal isAsyncComputeLoaderAvailable () : bool = asyncComputeLoaderAvailable
+
+let internal beginComputeDemandScope () : bool =
+    let saved = computeDemandHit
+    computeDemandHit <- false
+    saved
+
+let internal endComputeDemandScope (saved: bool) : bool =
+    let hit = computeDemandHit
+    computeDemandHit <- saved
+    hit
+
+let private markComputeEvaluatorNeeded () : unit = computeDemandHit <- true
+
+type private ComputeEvalOutcome<'T> =
+    | ComputeOk of 'T
+    | ComputePending
+    | ComputeFailed of string
+
 // ─── Phase 2751 — the row delta of a live refresh, as a render hint ──────────
 //
 //  A session store's refresh of a live site is computed AGAINST a typed row
@@ -331,6 +516,12 @@ type Resolution<'T> =
     /// renderer + Catalog can surface missing translations specifically.
     | I18nUnresolved of key: string
 
+let private unresolvedCompute<'T> () : Resolution<'T> =
+    if asyncComputeLoaderAvailable then
+        NotResolved
+    else
+        Errored noComputeEvaluatorMessage
+
 // ─── Transform cell bridging (Phase 282/424; module-level since Phase 632 so the
 //     rows path and the scalar path share one vocabulary) ─────────────────────
 
@@ -516,9 +707,14 @@ let truncateRows (count: int) (rows: Row seq) : Row seq =
 /// Phase 1891 — a State value as the resolver reads it: a prepared version (an edited grid's
 /// live table, written whole by a host's edit log) reads as its rows, the shape every other
 /// writer of a grid's key stores; every other value is itself.
-let private stateValue (raw: obj) : obj =
+let private stateValue (sources: BindingSources) (raw: obj) : obj =
     match raw with
-    | :? Fuaran.Compute.Prepared as version -> box (Seq.ofList (rowsOfTable (Fuaran.Compute.DataFrame.toTable version)))
+    | :? Fuaran.Compute.Prepared as version ->
+        match tryComputeEvaluatorOf sources with
+        | Some evaluator -> box (Seq.ofList (rowsOfTable (evaluator.ToTable version)))
+        | None ->
+            markComputeEvaluatorNeeded ()
+            raw
     | other -> other
 
 /// Coerce a resolved scalar to a `Cell`. Every numeric arm yields `Float` (int/float are
@@ -1038,7 +1234,12 @@ let tableOfGridSource
     (resolvedRows: Row list)
     : Result<Fuaran.Core.Table, string> =
     match Map.tryFind key sources.State with
-    | Some(:? Fuaran.Compute.Prepared as version) -> Ok(Fuaran.Compute.DataFrame.toTable version)
+    | Some(:? Fuaran.Compute.Prepared as version) ->
+        match tryComputeEvaluatorOf sources with
+        | Some evaluator -> Ok(evaluator.ToTable version)
+        | None ->
+            markComputeEvaluatorNeeded ()
+            Error noComputeEvaluatorMessage
     | _ -> liveValueToTable (box (Seq.ofList resolvedRows))
 
 /// A Transform-path message reworded for an `Expr` binding: the shared
@@ -1137,7 +1338,7 @@ let rec private resolveAt<'T> (depth: int) (sources: BindingSources) (binding: B
             match Map.tryFind key sources.State with
             | Some raw ->
                 try
-                    Resolved(unbox<'T> (stateValue raw))
+                    Resolved(unbox<'T> (stateValue sources raw))
                 with ex ->
                     Errored(sprintf "State '%s' value did not unbox to expected type: %s" key ex.Message)
             | None ->
@@ -1330,18 +1531,14 @@ let rec private resolveAt<'T> (depth: int) (sources: BindingSources) (binding: B
             | Errored m -> Errored m
             | I18nUnresolved k -> I18nUnresolved k
         | Binding.Transform(source, pipeline, parameters) ->
-            // Phase 282 — the declarative Compute layer. Evaluate the serialisable dataframe pipeline
-            // via the `Fuaran.Compute.DataFrame` reference evaluator (the same evaluator `transformLaws`
-            // certifies — the param/prune/eval machinery lives in `evalTransformFrame`, shared with the
-            // Phase-632 scalar path), then surface the result rows as `Row seq` — each row the
-            // `Map<string,obj>` keyed by column name, the cell scalar boxed (fuaran#665 named the
-            // shape; the representation is unchanged). Constrained to `Binding<Row seq>` use at a
-            // data-bearing node (same 'T-constraint posture as `Binding.Format` / `Binding.I18n`);
-            // a SCALAR slot (TextSource, Metric/LabelValueRow values) resolves through
-            // `resolveScalarWith` instead (Phase 632).
+            // Phase 282 / Phase 3359 — the declarative Compute layer. Evaluate the serialisable
+            // dataframe pipeline through the injected `IComputeEvaluator` (synchronous on .NET
+            // and SSR; lazy dynamic-import on Fable browsers when unpreloaded), then surface
+            // the result rows as `Row seq`.
             match evalTransformFrameAt (depth + 1) sources source pipeline (defaultArg parameters []) with
-            | Error m -> Errored m
-            | Ok result ->
+            | ComputePending -> unresolvedCompute ()
+            | ComputeFailed m -> Errored m
+            | ComputeOk result ->
                 // Phase 2976 — the rows keep the result's column order (`TableRows`).
                 try
                     Resolved(unbox<'T> (box (TableRows.OfTable result)))
@@ -1362,9 +1559,10 @@ let rec private resolveAt<'T> (depth: int) (sources: BindingSources) (binding: B
         // path already does with a null cell: the slot's empty state, not an error.
         | Binding.Expr(expr, parameters) ->
             match evalExprCellAt (depth + 1) sources expr (defaultArg parameters []) with
-            | Error m -> Errored m
-            | Ok Fuaran.Core.Cell.Null -> NotResolved
-            | Ok cell ->
+            | ComputePending -> unresolvedCompute ()
+            | ComputeFailed m -> Errored m
+            | ComputeOk Fuaran.Core.Cell.Null -> NotResolved
+            | ComputeOk cell ->
                 try
                     Resolved(unbox<'T> (cellToObj cell))
                 with ex ->
@@ -1423,7 +1621,7 @@ and private evalTransformFrameAt
     (source: TransformSource)
     (pipeline: Fuaran.Compute.Transform list)
     (parameters: TransformParam list)
-    : Result<Fuaran.Core.Table, string> =
+    : ComputeEvalOutcome<Fuaran.Core.Table> =
     evalTransformFrameWithinAt depth TransformBudget.defaults sources source pipeline parameters
 
 /// `evalTransformFrame` under an EXPLICIT budget (Phase 1532). The budgeted form
@@ -1437,103 +1635,83 @@ and private evalTransformFrameWithinAt
     (source: TransformSource)
     (pipeline: Fuaran.Compute.Transform list)
     (parameters: TransformParam list)
-    : Result<Fuaran.Core.Table, string> =
-    match transformParamsAt depth sources parameters with
-    | Error m -> Error m
-    | Ok(env, listEnv, unbound) ->
+    : ComputeEvalOutcome<Fuaran.Core.Table> =
+    match tryComputeEvaluatorOf sources with
+    | None ->
+        markComputeEvaluatorNeeded ()
+        ComputePending
+    | Some evaluator ->
+        match transformParamsAt depth sources parameters with
+        | Error m -> ComputeFailed m
+        | Ok(env, listEnv, unbound) ->
 
-        // Phase 610 — bound LIST params resolve by substitution BEFORE the prune. A substituted
-        // `InParam` becomes an `InList` and so names no param at all, while an unbound one
-        // survives as `InParam` and is caught by the prune under its own name — which is
-        // why one `paramsOf`-driven prune covers both param kinds with no second rule. Then
-        // every `filter` step whose params include an unbound name is pruned (unset filter ⇒ no
-        // constraint). Phase 2749 — the rule is `Derivation.effectivePipeline`, the one the
-        // derivation trace reports step by step, so the two cannot disagree about what ran.
-        let pipeline = Fuaran.UI.Derivation.effectivePipeline listEnv unbound pipeline
+            // Phase 610 — bound LIST params resolve by substitution BEFORE the prune. A substituted
+            // `InParam` becomes an `InList` and so names no param at all, while an unbound one
+            // survives as `InParam` and is caught by the prune under its own name — which is
+            // why one `paramsOf`-driven prune covers both param kinds with no second rule. Then
+            // every `filter` step whose params include an unbound name is pruned (unset filter ⇒ no
+            // constraint). Phase 2749 — the rule is `Derivation.effectivePipeline`, the one the
+            // derivation trace reports step by step, so the two cannot disagree about what ran.
+            let pipeline = Fuaran.UI.Derivation.effectivePipeline listEnv unbound pipeline
 
-        // Phase 1532 — the budget is checked HERE, between the resolved input and
-        // the evaluator, because that is the only place both quantities are
-        // known: the pipeline has been pruned (an unbound filter is gone, so the
-        // step count is the one that will actually run) and the input table has
-        // been resolved (so the row count is the real one, not the tree's claim
-        // about it). Checking earlier would measure a pipeline that is not the
-        // one evaluated; checking inside the evaluator is not available, because
-        // the evaluator is a separately published package this tier consumes.
-        //
-        // Phase 1890 — the input arrives PREPARED, once per source per render
-        // (`PreparedSources`), and evaluates through `evalPrepared`: the same
-        // resolver, env and pipeline as `evalPipelineInEnv` over the table it
-        // stands for, the same cells and the same errors (Compute's own
-        // contract, and this tier's corpus parity suite). Its row count is the
-        // table's, so the budget reads exactly what it read before.
-        let evalTable (input: Fuaran.Compute.Prepared) : Result<Fuaran.Core.Table, string> =
-            let inputTable = Fuaran.Compute.DataFrame.toTable input
-
-            match TransformBudget.check budget (Fuaran.Core.Table.rowCount inputTable) (List.length pipeline) with
-            | Error refusal -> Error refusal
-            | Ok() ->
-                match Fuaran.Compute.DataFrame.evalPrepared Fuaran.Compute.DataFrame.noResolve env pipeline input with
-                | Error e -> Error("Transform evaluation failed: " + Fuaran.Compute.DataFrame.errorString e)
-                | Ok result -> Ok result
-
-        // Phase 1761 — the effective pipeline CLOSED over its environment: every
-        // bound scalar param substituted as a literal. It is the same question
-        // `evalTable` asks — `evalPipelineInEnv env p ≡ evalPipeline
-        // (Transform.substitute env p)` is Core's certified substitution law,
-        // for expression params and slot params alike — asked in the EMPTY
-        // environment the store's seam evaluates in. So a site under bound
-        // params is a site the store can serve, keyed by the pipeline it will
-        // actually run, parameter values included.
-        //
-        // Only a param the pipeline READS is substituted (the env may bind
-        // more, and `substitute` touches nothing it does not name), which is
-        // the whole reuse rule: a write to a param this pipeline never reads
-        // leaves the closed pipeline — and so its site key — unchanged, and the
-        // store hands back the evaluation it holds; a write to one it reads
-        // moves the key and the store evaluates in full. A parameter change is
-        // never approximated, because nothing is compared but the pipeline
-        // itself.
-        //
-        // `closed` is the guard, and it is exact rather than cautious: a param
-        // still standing after substitution (unbound in a `derive`, or a slot
-        // param bound to a cell of the wrong shape, which `substitute` leaves
-        // for the evaluator to refuse by name) takes `evalTable`, so its error
-        // is the one it always was.
-        let closedPipeline, closed = closeOver env pipeline
-
-        // The store path, shared by both source arms (Phase 1586 for `Live`,
-        // Phase 1761 for `Data`). The budget is checked BEFORE the store for
-        // the Phase-1532 reason: this is the only point where the pruned
-        // pipeline and the resolved input are both known, and the store path
-        // must not be a way to spend past a refusal.
-        //
-        // The site key is the renderer's ONE rule (Phase 1586) over the closed
-        // pipeline (`transformInput` names it per source arm); the store's own
-        // key rule is the `site` string it is handed, exactly as the
-        // server-driven tier hands it. With no params bound the closed pipeline
-        // IS the effective one, so every unparameterised site keeps the key it
-        // had.
-        let evalSite (siteKey: string) (input: Fuaran.Compute.Prepared) : Result<Fuaran.Core.Table, string> =
-            match sources.LiveTransforms with
-            | Some store when closed ->
-                let inputTable = Fuaran.Compute.DataFrame.toTable input
+            // Phase 1532 — the budget is checked HERE, between the resolved input and
+            // the evaluator, because that is the only place both quantities are
+            // known: the pipeline has been pruned (an unbound filter is gone, so the
+            // step count is the one that will actually run) and the input table has
+            // been resolved (so the row count is the real one, not the tree's claim
+            // about it). Checking earlier would measure a pipeline that is not the
+            // one evaluated; checking inside the evaluator is not available, because
+            // the evaluator is a separately published package this tier consumes.
+            //
+            // Phase 1890 — the input arrives PREPARED, once per source per render
+            // (`PreparedSources`), and evaluates through `evalPrepared`: the same
+            // resolver, env and pipeline as `evalPipelineInEnv` over the table it
+            // stands for, the same cells and the same errors (Compute's own
+            // contract, and this tier's corpus parity suite). Its row count is the
+            // table's, so the budget reads exactly what it read before.
+            let evalTable (input: Fuaran.Compute.Prepared) : Result<Fuaran.Core.Table, string> =
+                let inputTable = evaluator.ToTable input
 
                 match TransformBudget.check budget (Fuaran.Core.Table.rowCount inputTable) (List.length pipeline) with
                 | Error refusal -> Error refusal
                 | Ok() ->
-                    let evaluated =
-                        match store with
-                        | :? Fuaran.UI.PreparedLiveTransformStore as preparedStore ->
-                            match preparedStore.TryEvaluatePrepared(siteKey, closedPipeline, input) with
-                            | Some res -> res
-                            | None -> store.Evaluate(siteKey, closedPipeline, inputTable)
-                        | _ -> store.Evaluate(siteKey, closedPipeline, inputTable)
+                    match evaluator.EvalPrepared(Fuaran.UI.Derivation.noResolve, env, pipeline, input) with
+                    | Error e -> Error("Transform evaluation failed: " + evaluator.FormatError e)
+                    | Ok result -> Ok result
 
-                    evaluated |> Result.mapError (fun e -> "Transform evaluation failed: " + e)
-            | _ -> evalTable input
+            // Phase 1761 — the effective pipeline CLOSED over its environment: every
+            // bound scalar param substituted as a literal.
+            let closedPipeline, closed = closeOver env pipeline
 
-        transformInputAt depth sources source
-        |> Result.bind (fun (input, siteKeyOf) -> evalSite (siteKeyOf closedPipeline) input)
+            // The store path, shared by both source arms (Phase 1586 for `Live`,
+            // Phase 1761 for `Data`).
+            let evalSite (siteKey: string) (input: Fuaran.Compute.Prepared) : Result<Fuaran.Core.Table, string> =
+                match sources.LiveTransforms with
+                | Some store when closed ->
+                    let inputTable = evaluator.ToTable input
+
+                    match
+                        TransformBudget.check budget (Fuaran.Core.Table.rowCount inputTable) (List.length pipeline)
+                    with
+                    | Error refusal -> Error refusal
+                    | Ok() ->
+                        let evaluated =
+                            match store with
+                            | :? Fuaran.UI.PreparedLiveTransformStore as preparedStore ->
+                                match preparedStore.TryEvaluatePrepared(siteKey, closedPipeline, input) with
+                                | Some res -> res
+                                | None -> store.Evaluate(siteKey, closedPipeline, inputTable)
+                            | _ -> store.Evaluate(siteKey, closedPipeline, inputTable)
+
+                        evaluated |> Result.mapError (fun e -> "Transform evaluation failed: " + e)
+                | _ -> evalTable input
+
+            match
+                transformInputAt depth evaluator sources source
+                |> Result.bind (fun (input, siteKeyOf) -> evalSite (siteKeyOf closedPipeline) input)
+            with
+            | Ok result -> ComputeOk result
+            | Error m -> ComputeFailed m
 
 /// A Transform's `parameters` resolved to the evaluation environment (Phase 282/424/610, extracted
 /// in Phase 2749 so the derivation trace reads exactly the environment the slot evaluates under):
@@ -1638,13 +1816,15 @@ and private transformParamsAt
 /// derivation trace reads exactly the input the slot evaluates over.
 and private transformInputAt
     (depth: int)
+    (evaluator: IComputeEvaluator)
     (sources: BindingSources)
     (source: TransformSource)
     : Result<Fuaran.Compute.Prepared * (Fuaran.Compute.Transform list -> string), string> =
-    // Phase 1890 / Phase 3060 — every site over one source object shares one
-    // prepared input keyed directly on `from` object identity (`PreparedSources`),
-    // surviving `BindingSources` record clones while isolating scoped rebindings.
-    let prepared (from: obj) (toTable: unit -> Result<Fuaran.Core.Table, string>) = PreparedSources.prepare from toTable
+    // Phase 1890 / Phase 3060 / Phase 3359 — every site over one source object
+    // shares one prepared input keyed directly on `from` object identity
+    // (`PreparedSources`), prepared through the injected `IComputeEvaluator`.
+    let prepared (from: obj) (toTable: unit -> Result<Fuaran.Core.Table, string>) =
+        PreparedSources.prepareWith evaluator.Prepare from toTable
 
     match source with
     | TransformSource.Data(Fuaran.Core.Ref name) ->
@@ -1770,7 +1950,7 @@ and private evalExprCellAt
     (sources: BindingSources)
     (expr: Fuaran.Compute.ColExpr)
     (parameters: TransformParam list)
-    : Result<Fuaran.Core.Cell, string> =
+    : ComputeEvalOutcome<Fuaran.Core.Cell> =
     // Phase 2749 — the pipeline and the frame are `Derivation`'s, the ones the
     // derivation trace reports for an `Expr`.
     let pipeline = Fuaran.UI.Derivation.exprPipeline expr
@@ -1782,7 +1962,8 @@ and private evalExprCellAt
     //
     // Phase 1890 / Phase 3060 — `Derivation.exprFrame` is one value for the process, so
     // every `Expr` shares one prepared input keyed directly on `exprFrame`'s object identity.
-    let narrowed = { sources with LiveTransforms = None }
+    let narrowed =
+        propagateComputeEvaluator sources { sources with LiveTransforms = None }
 
     match
         evalTransformFrameWithinAt
@@ -1793,8 +1974,9 @@ and private evalExprCellAt
             pipeline
             parameters
     with
-    | Error m -> Error(exprMessage m)
-    | Ok result ->
+    | ComputePending -> ComputePending
+    | ComputeFailed m -> ComputeFailed(exprMessage m)
+    | ComputeOk result ->
         // The column is there by construction — `derive` writes it and `project`
         // keeps only it — so its ABSENCE is a broken invariant in this function,
         // never a null result. Defaulting to `Null` here would render the
@@ -1802,9 +1984,9 @@ and private evalExprCellAt
         // completely; it is exactly the kind of quiet default that surfaces
         // months later as a different bug.
         match Fuaran.Core.Table.tryColumn "__value" result with
-        | Some col -> Ok(Fuaran.Core.Column.cell 0 col)
+        | Some col -> ComputeOk(Fuaran.Core.Column.cell 0 col)
         | None ->
-            Error(
+            ComputeFailed(
                 sprintf
                     "Expr evaluation produced no result column (columns present: %s) — a host defect, not a document one"
                     (Fuaran.Core.Table.columnNames result |> String.concat ", ")
@@ -1817,7 +1999,7 @@ let private evalTransformFrame
     (source: TransformSource)
     (pipeline: Fuaran.Compute.Transform list)
     (parameters: TransformParam list)
-    : Result<Fuaran.Core.Table, string> =
+    : ComputeEvalOutcome<Fuaran.Core.Table> =
     evalTransformFrameAt 1 sources source pipeline parameters
 
 let private transformParams
@@ -1827,16 +2009,17 @@ let private transformParams
     transformParamsAt 1 sources parameters
 
 let private transformInput
+    (evaluator: IComputeEvaluator)
     (sources: BindingSources)
     (source: TransformSource)
     : Result<Fuaran.Compute.Prepared * (Fuaran.Compute.Transform list -> string), string> =
-    transformInputAt 1 sources source
+    transformInputAt 1 evaluator sources source
 
 let private evalExprCell
     (sources: BindingSources)
     (expr: Fuaran.Compute.ColExpr)
     (parameters: TransformParam list)
-    : Result<Fuaran.Core.Cell, string> =
+    : ComputeEvalOutcome<Fuaran.Core.Cell> =
     evalExprCellAt 1 sources expr parameters
 
 /// Phase 2749 — the RESOLVED sources a pipeline binding's derivation trace
@@ -1851,16 +2034,21 @@ let derivationSources
     (binding: Binding<'T>)
     : Result<Fuaran.UI.Derivation.DerivationSources, string> =
     let over (source: TransformSource) (parameters: TransformParam list option) =
-        transformParams sources (defaultArg parameters [])
-        |> Result.bind (fun (env, lists, unbound) ->
-            transformInput sources source
-            |> Result.map (fun (input, _) ->
-                ({ Input = Fuaran.Compute.DataFrame.toTable input
-                   Env = env
-                   Lists = lists
-                   Unbound = unbound
-                   Resolve = Fuaran.Compute.DataFrame.noResolve }
-                : Fuaran.UI.Derivation.DerivationSources)))
+        match tryComputeEvaluatorOf sources with
+        | None ->
+            markComputeEvaluatorNeeded ()
+            Error noComputeEvaluatorMessage
+        | Some evaluator ->
+            transformParams sources (defaultArg parameters [])
+            |> Result.bind (fun (env, lists, unbound) ->
+                transformInput evaluator sources source
+                |> Result.map (fun (input, _) ->
+                    ({ Input = evaluator.ToTable input
+                       Env = env
+                       Lists = lists
+                       Unbound = unbound
+                       Resolve = Fuaran.UI.Derivation.noResolve }
+                    : Fuaran.UI.Derivation.DerivationSources)))
 
     match binding with
     | Binding.Transform(source, _, parameters) -> over source parameters
@@ -1889,18 +2077,24 @@ let derivationTrace
         match derivationSources sources binding with
         | Error m -> Error(Fuaran.UI.Derivation.DerivationRefusal.Unresolved m)
         | Ok resolved ->
-            let budget =
-                match rows with
-                | None -> Ok()
-                | Some _ ->
+            match rows with
+            | None -> Fuaran.UI.Derivation.traceSchema resolved binding
+            | Some _ ->
+                let budget =
                     TransformBudget.check
                         TransformBudget.defaults
                         (Fuaran.Core.Table.rowCount resolved.Input)
                         (List.length (Fuaran.UI.Derivation.effectivePipeline resolved.Lists resolved.Unbound pipeline))
 
-            match budget with
-            | Error refusal -> Error(Fuaran.UI.Derivation.DerivationRefusal.Unresolved refusal)
-            | Ok() -> Fuaran.UI.DerivationEval.trace rows resolved binding
+                match budget with
+                | Error refusal -> Error(Fuaran.UI.Derivation.DerivationRefusal.Unresolved refusal)
+                | Ok() ->
+                    match tryComputeEvaluatorOf sources with
+                    | Some evaluator ->
+                        Fuaran.UI.Derivation.traceWith (pipelineEvaluatorOf evaluator) rows resolved binding
+                    | None ->
+                        markComputeEvaluatorNeeded ()
+                        Error(Fuaran.UI.Derivation.DerivationRefusal.Unresolved noComputeEvaluatorMessage)
 
 /// Phase 2751 — the marks of the live refresh that produced `binding`'s value:
 /// the site the slot's own evaluation asked the store about (the same param
@@ -1914,8 +2108,8 @@ let derivationTrace
 let refreshMarks (sources: BindingSources) (binding: Binding<'T>) : RefreshMarks option option =
     match sources.LiveTransforms, binding with
     | Some store, Binding.Transform(source, pipeline, parameters) ->
-        match box store with
-        | :? RefreshMarksStore as reporting ->
+        match box store, tryComputeEvaluatorOf sources with
+        | (:? RefreshMarksStore as reporting), Some evaluator ->
             match transformParams sources (defaultArg parameters []) with
             | Error _ -> None
             | Ok(env, listEnv, unbound) ->
@@ -1925,7 +2119,7 @@ let refreshMarks (sources: BindingSources) (binding: Binding<'T>) : RefreshMarks
                 if not closed then
                     None
                 else
-                    match transformInput sources source with
+                    match transformInput evaluator sources source with
                     | Ok(_, siteKeyOf) -> Some(reporting.LastRefresh(siteKeyOf closedPipeline))
                     | Error _ -> None
         | _ -> None
@@ -2132,11 +2326,12 @@ let cellToBool (c: Fuaran.Core.Cell) : Result<bool, string> =
 /// Fable type erasure can drop a scalar or leak a non-scalar/wrong-typed runtime
 /// value (Phase 2397).
 let private coerceResolvedValue<'T>
+    (sources: BindingSources)
     (label: string)
     (coerce: Fuaran.Core.Cell -> Result<'T, string>)
     (raw: obj)
     : Resolution<'T> =
-    match resolvedToCell (stateValue raw) with
+    match resolvedToCell (stateValue sources raw) with
     | Some Fuaran.Core.Cell.Null -> NotResolved
     | Some cell ->
         match coerce cell with
@@ -2166,9 +2361,10 @@ let rec resolveScalarWithField<'T>
     | Binding.Expr(expr, parameters) ->
         let resolution =
             match evalExprCell sources expr (defaultArg parameters []) with
-            | Error m -> Errored m
-            | Ok Fuaran.Core.Cell.Null -> NotResolved
-            | Ok cell ->
+            | ComputePending -> unresolvedCompute ()
+            | ComputeFailed m -> Errored m
+            | ComputeOk Fuaran.Core.Cell.Null -> NotResolved
+            | ComputeOk cell ->
                 match coerce cell with
                 | Ok v -> Resolved v
                 | Error m -> Errored m
@@ -2176,8 +2372,9 @@ let rec resolveScalarWithField<'T>
         resolution, None
     | Binding.Transform(source, pipeline, parameters) ->
         match evalTransformFrame sources source pipeline (defaultArg parameters []) with
-        | Error m -> Errored m, None
-        | Ok result ->
+        | ComputePending -> unresolvedCompute (), None
+        | ComputeFailed m -> Errored m, None
+        | ComputeOk result ->
             let names = Fuaran.Core.Table.columnNames result
             let rowCount = Fuaran.Core.Table.rowCount result
             let colCount = List.length names
@@ -2229,20 +2426,20 @@ let rec resolveScalarWithField<'T>
     | Binding.State(key, defaultValue) ->
         let resolution =
             match Map.tryFind key sources.State with
-            | Some raw -> coerceResolvedValue (sprintf "State '%s'" key) coerce raw
+            | Some raw -> coerceResolvedValue sources (sprintf "State '%s'" key) coerce raw
             | None ->
                 match defaultValue with
-                | Some d -> coerceResolvedValue (sprintf "State '%s' default" key) coerce (box d)
+                | Some d -> coerceResolvedValue sources (sprintf "State '%s' default" key) coerce (box d)
                 | None -> NotResolved
 
         resolution, None
     | Binding.Filter(name, defaultValue) ->
         let resolution =
             match Map.tryFind name sources.Filters with
-            | Some raw -> coerceResolvedValue (sprintf "Filter '%s'" name) coerce raw
+            | Some raw -> coerceResolvedValue sources (sprintf "Filter '%s'" name) coerce raw
             | None ->
                 match defaultValue with
-                | Some d -> coerceResolvedValue (sprintf "Filter '%s' default" name) coerce (box d)
+                | Some d -> coerceResolvedValue sources (sprintf "Filter '%s' default" name) coerce (box d)
                 | None -> NotResolved
 
         resolution, None
@@ -2250,7 +2447,7 @@ let rec resolveScalarWithField<'T>
     | other ->
         let resolution =
             match resolve<'T> sources other with
-            | Resolved v -> coerceResolvedValue "Binding" coerce (box v)
+            | Resolved v -> coerceResolvedValue sources "Binding" coerce (box v)
             | unresolved -> unresolved
 
         resolution, None
@@ -2293,8 +2490,9 @@ let resolveRowsWithFields
     match binding with
     | Binding.Transform(source, pipeline, parameters) ->
         match evalTransformFrame sources source pipeline (defaultArg parameters []) with
-        | Error m -> Errored m, []
-        | Ok result -> Resolved(TableRows.OfTable result :> Row seq), result.Schema
+        | ComputePending -> unresolvedCompute (), []
+        | ComputeFailed m -> Errored m, []
+        | ComputeOk result -> Resolved(TableRows.OfTable result :> Row seq), result.Schema
     // Phase 2976 — a `Query` (or any other source) whose value is rows read off a table carries
     // that table's schema, as a `Transform`'s result does.
     | other ->

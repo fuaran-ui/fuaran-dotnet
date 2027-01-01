@@ -148,3 +148,40 @@ After moving `QueryRefine` into `Fuaran.UI.Query` and replacing the direct `Data
   (~13 KiB gzip)** of residual `DataFrame.fs.js` / `EvalSupport.fs.js` / `CaseTable.fs.js` / `Kernels.fs.js` /
   math-package module init, bringing the Compute + Column footprint of a non-compute shell down to ~100 KiB
   minified (~29 KiB gzip, pure `Algebra` + `DataFrameCodec` + `SchemaWalk` + `ColumnCodec`).
+
+## Stage 3 — After Phase 3359 (renderer evaluator seam + `ComputeHost` dynamic `import()`)
+
+Measured 2026-12-31 (Fable 5.0.0 + Vite 6.4.3, `esbuild` minification, `--sourcemap`, `gzip -9`) after removing all
+five static evaluator leaks in `Fuaran.UI.Renderer.Core` (`BindingResolver.fs`, `PreparedSources.fs`, `GridModel.fs`,
+`GridExport.fs`, and `GridEdit.fs`) and adding `Fuaran.UI.Renderer/ComputeHost.fs` (`importValueDynamic QueryEvaluator.bundle`):
+
+1. **Zero static evaluator imports in `Fuaran.UI.Renderer.Core` and `ComputeHost`:** verified across all emitted Fable
+   JS files (`BindingResolver.js`, `PreparedSources.js`, `GridModel.js`, `GridExport.js`, `GridEdit.js`, `ComputeHost.js`)
+   and locked by `tests/fable-render/ComputeDynamicImportTests.fs`. `ComputeHost.js` emits only a dynamic
+   `import("../Fuaran.UI.Query/QueryEvaluator.js")`, producing a separate Vite async chunk (`QueryEvaluator-*.js`,
+   2,383 B min / 833 B gzip-9).
+2. **Sharpener on Stage 2's projection — two upstream `Fuaran.Compute.*` 0.58.0 Rollup blockers proven by controlled
+   probes on `samples/mvu-children`:**
+
+| `samples/mvu-children` build | `Main.js` (min / gzip-9) | Compute + Column in `Main.js` (min / gz) | `DataFrame.fs.js` (min / gz) | `QueryEvaluator` async chunk |
+|---|---:|---:|---:|---:|
+| Before Phase 3359 | 1,758,809 B / 507,946 B | 431,127 B / 130,889 B | 204,643 B / 59,432 B | _(none)_ |
+| After Phase 3359 (as-is on `Fuaran.Compute.*` 0.58.0) | 1,784,164 B / 515,718 B | 439,405 B / 133,380 B | 204,654 B / 59,416 B | 2,383 B / 833 B |
+| Controlled Probe A (`ColumnOps_streamWitness` marked `/*#__PURE__*/`, dynamic `QueryEvaluator` kept) | 1,774,841 B / 513,212 B | 427,857 B / 129,839 B | 204,653 B / 59,427 B | 2,383 B / 833 B |
+| Controlled Probe B (`ColumnOps_streamWitness` pure + `DataFrame.fs` evaluator split from static codec/schema helpers) | **1,472,777 B / 421,340 B** (**-286,032 B / -86,606 B**) | **143,952 B / 43,907 B** (**-287,175 B / -86,982 B**) | **19,744 B / 5,462 B** (-90.4%) | _(lazy evaluator chunk)_ |
+
+   - **Upstream Blocker 1 (`Fuaran.Compute.ColumnOps` 0.58.0):** `ColumnOps.fs` declares top-level
+     `let streamWitness = StreamWitness(apply, encode, decode)`, emitted by Fable as an unannotated
+     `export const ColumnOps_streamWitness = new StreamWitness$3(ColumnOps_apply, ...)`. Rollup treats that top-level
+     constructor call as side-effectful, retaining `ColumnOps_apply -> DataFrame.evalPipeline` whenever any file imports
+     `ColumnOp` / `ColumnOps.encodeJson` / `ColumnOps.decodeJson` (`GridEdit.fs`). Making `streamWitness` a function or
+     splitting `ColumnOp` types/codec from `apply` eliminates this leak.
+   - **Upstream Blocker 2 (`Fuaran.Compute.DataFrame` 0.58.0):** `DataFrame.fs.js` is one ES module exporting both static
+     codec/schema helpers (`aggFnTag`, `fitFamilyTag`, `derivedColumnType`, `unitOf`, `rowTokenString`, statically imported
+     by `DataFrameCodec.fs.js`, `SchemaWalk.fs.js`, and `Delta.fs.js` in `Main.js`) and the evaluator entry points
+     (`evalPipeline*`, `evalPrepared`, `prepare`, `toTable`, dynamically imported by `QueryEvaluator.js`). Because Rollup
+     places each ES module into at most one chunk, making `evalPrepared` live via dynamic `import()` forces Rollup to hoist
+     all of `DataFrame.fs.js` and its exclusive `Frame` / `Regression` / `Elementary` / `LinearAlgebra` / `Solvers` /
+     `Distributions` dependencies into `Main.js` (Probe A). Separating `DataFrame.fs`'s static tag/typing helpers from the
+     evaluator module (Probe B — already named in Decision 3 above) immediately unlocks the full **-286,032 B minified
+     (-86,606 B gzip-9)** entry-chunk reduction with zero further renderer edits.

@@ -90,9 +90,22 @@ let private entryOf (source: obj) (make: unit -> Entry) : Entry =
         entries.GetValue(source, (fun _ -> make ()))
 #endif
 
+/// The prepared form of `source` via an injected `prepareTable` function
+/// (Phase 3359): keeps `PreparedSources` free of static `DataFrame.prepare`
+/// references under Fable while preserving per-source weak caching across
+/// `BindingSources` clones and multi-site dashboards.
+let prepareWith
+    (prepareTable: Table -> Prepared)
+    (source: obj)
+    (toTable: unit -> Result<Table, string>)
+    : Result<Prepared, string> =
+    (entryOf source (fun () -> Entry(toTable () |> Result.map prepareTable))).Answer
+
+#if !FABLE_COMPILER
 /// The prepared form of `source`: built by `toTable` and `DataFrame.prepare`
 /// the first time a site asks for this `source` object reference, and the very
 /// same `Prepared` (or the very same refusal) for every later site or cloned
 /// `BindingSources` record that hands in the same source object.
 let prepare (source: obj) (toTable: unit -> Result<Table, string>) : Result<Prepared, string> =
-    (entryOf source (fun () -> Entry(toTable () |> Result.map DataFrame.prepare))).Answer
+    prepareWith DataFrame.prepare source toTable
+#endif

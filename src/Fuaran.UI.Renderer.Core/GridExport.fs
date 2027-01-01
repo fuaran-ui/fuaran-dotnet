@@ -573,11 +573,16 @@ let chartRecipeJson<'Msg>
     if not (offered policy spec.Exportable) || not (chartOffersRecipe spec) then
         None
     else
-        recipeSourcesFor sources spec.Source
-        |> Option.bind (fun rs ->
-            match RecipeEval.forChart policy.RecipeSources rs spec with
-            | Ok recipe -> Some(Recipe.encode recipe)
-            | Error _ -> None)
+        match BindingResolver.tryComputeEvaluatorOf sources with
+        | None -> None
+        | Some evaluator ->
+            recipeSourcesFor sources spec.Source
+            |> Option.bind (fun rs ->
+                match
+                    Recipe.forChartWith (BindingResolver.pipelineEvaluatorOf evaluator) policy.RecipeSources rs spec
+                with
+                | Ok recipe -> Some(Recipe.encode recipe)
+                | Error _ -> None)
 
 /// Build and canonically encode the recipe for an exportable bound `DataGridSpec`,
 /// or `None` when the grid is static, carries no pipeline, or fails resolution/evaluation.
@@ -589,11 +594,16 @@ let gridRecipeJson<'Msg>
     if not (offered policy spec.Exportable) || not (gridOffersRecipe spec) then
         None
     else
-        recipeSourcesFor sources spec.Source
-        |> Option.bind (fun rs ->
-            match RecipeEval.forGrid policy.RecipeSources rs spec with
-            | Ok recipe -> Some(Recipe.encode recipe)
-            | Error _ -> None)
+        match BindingResolver.tryComputeEvaluatorOf sources with
+        | None -> None
+        | Some evaluator ->
+            recipeSourcesFor sources spec.Source
+            |> Option.bind (fun rs ->
+                match
+                    Recipe.forGridWith (BindingResolver.pipelineEvaluatorOf evaluator) policy.RecipeSources rs spec
+                with
+                | Ok recipe -> Some(Recipe.encode recipe)
+                | Error _ -> None)
 
 /// Client plan for the recipe export button (`Attach.GridExport` with key `"recipe"`).
 let recipeButtonPlan<'E> : ElementPlan.Plan<'E> =

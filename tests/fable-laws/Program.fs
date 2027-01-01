@@ -38,6 +38,29 @@ let private setExitCode (code: int) : unit =
 
 [<EntryPoint>]
 let main _ =
+#if FABLE_COMPILER
+    // Phase 3359: FableLaws exercises `BindingResolver` directly without `Fuaran.UI.Renderer`,
+    // so register the synchronous reference evaluator explicitly for Law 8 (BoardSnapshotLaw)
+    // and Law 15 (FragmentsLaw). Law 26 (GridTextOrderLaw) runs below with the evaluator
+    // cleared to prove it carries zero evaluator dependency.
+    let fableReferenceEvaluator: Fuaran.UI.Renderer.BindingResolver.IComputeEvaluator =
+        { new Fuaran.UI.Renderer.BindingResolver.IComputeEvaluator with
+            member _.Prepare(table) = Fuaran.UI.QueryEvaluator.prepare table
+
+            member _.ToTable(prepared) =
+                Fuaran.UI.QueryEvaluator.toTable prepared
+
+            member _.EvalPrepared(resolve, env, pipeline, prepared) =
+                Fuaran.UI.QueryEvaluator.evalPrepared resolve env pipeline prepared
+
+            member _.EvalPipeline(resolve, env, pipeline, input) =
+                Fuaran.UI.QueryEvaluator.evalPipelineWithInEnv resolve env pipeline input
+
+            member _.FormatError(error) =
+                Fuaran.UI.QueryEvaluator.errorString error }
+
+    Fuaran.UI.Renderer.BindingResolver.registerComputeEvaluator fableReferenceEvaluator
+#endif
     // ---- law 1: the browser merge ----------------------------------------
     let mergeVerdict = Laws.mergeOrderLaws seed 300
 
@@ -292,8 +315,19 @@ let main _ =
     for line in charts3D.Lines do
         printfn "%s" line
 
-    // ---- law 26 (Phase 3279): a grid sorts text in the evaluator's order on both pipelines ----
-    let gridTextOrder = GridTextOrderLaw.gridTextOrderLaw ()
+    // ---- law 26 (Phase 3279 / Phase 3359): a grid sorts text in the evaluator's order on both pipelines ----
+    // Run with the process evaluator cleared to prove GridModel requires zero compute evaluator.
+    let savedEvaluator = Fuaran.UI.Renderer.BindingResolver.currentComputeEvaluator ()
+
+    Fuaran.UI.Renderer.BindingResolver.clearComputeEvaluator ()
+
+    let gridTextOrder =
+        try
+            GridTextOrderLaw.gridTextOrderLaw ()
+        finally
+            match savedEvaluator with
+            | Some ev -> Fuaran.UI.Renderer.BindingResolver.registerComputeEvaluator ev
+            | None -> ()
 
     for line in gridTextOrder.Lines do
         printfn "%s" line

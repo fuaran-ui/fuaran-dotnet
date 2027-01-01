@@ -361,3 +361,26 @@ shrinking the emitted HTML by 78% (194,202 -> 43,429 bytes) and per-render heap 
 `constructWhole` on `table-200-static` (2.15 ms) is slightly above `table-200-text` (1.89 ms) because `staticGrid` builds
 1,004 table elements and 200 `StaticRowAction` click handlers inside one `ElementPlan` pass, whereas `fullRender.construct`
 and `reactRender` both favour `table-200-static` cleanly once wrapper overhead and React reconciliation are included.
+
+## Client entry-chunk compute-evaluator decoupling (Phase 3359, D110)
+
+Measured 2026-12-31 with **Fable 5.0.0 + Vite 6.4.3 (`esbuild` production minification, `--sourcemap`, `gzip -9`)** on
+`samples/mvu-children` (this checkout, `Fuaran.Compute.DataFrame` 0.58.0 + `Fuaran.Compute.ColumnOps` 0.58.0, React and
+optional AG peer packages externalised) and `fuaran-live` (sibling checkout at pinned `Fuaran.UI` 0.125.0, built read-only
+with `VITE_DUAL_HOST=1` into an external scratch directory).
+
+| Surface / build | Entry chunk (min / gzip-9) | `DataFrame.fs.js` (min / gz) | `Frame` + `Regression` + math (min / gz) | Async `QueryEvaluator` chunk | Static evaluator imports in `Renderer.Core` + `ComputeHost` |
+|---|---:|---:|---:|---:|---|
+| `samples/mvu-children` — **Before** Phase 3359 | 1,758,809 B / 507,946 B | 204,643 B / 59,432 B | 75,134 B / 26,975 B | _(none)_ | 5 (`BindingResolver`, `PreparedSources`, `GridModel`, `GridExport`, `GridEdit` -> `ColumnOps.apply`) |
+| `samples/mvu-children` — **After** Phase 3359 (on `Fuaran.Compute.*` 0.58.0) | 1,784,164 B / 515,718 B | 204,654 B / 59,416 B | 76,207 B / 27,360 B | 2,383 B / 833 B | **0** (all 6 files verified; `ComputeHost.js` emits dynamic `import("../Fuaran.UI.Query/QueryEvaluator.js")`) |
+| `samples/mvu-children` — **Controlled Probe B** (after Phase 3359 + pure `ColumnOps_streamWitness` + split `DataFrame.fs` evaluator) | **1,472,777 B / 421,340 B** (**-286,032 B / -86,606 B**) | **19,744 B / 5,462 B** (-90.4%) | **3,019 B / 1,465 B** (-96.0%) | _(split to lazy chunk)_ | **0** |
+| `fuaran-live` `fableHost` (pinned 0.125.0 baseline, read-only) | 1,320,375 B / 363,495 B | 248,595 B / 72,061 B | 69,288 B / 25,337 B | _(pre-2539/3359)_ | Static (0.125.0) |
+| `fuaran-live` `main` (pinned 0.125.0 baseline, read-only) | 2,407,712 B / 675,743 B | 249,212 B / 72,216 B | 69,730 B / 25,416 B | _(pre-2539/3359)_ | Static (0.125.0) |
+
+**What the controlled probes proved (see [`COMPUTE-BUNDLE-READING.md`](COMPUTE-BUNDLE-READING.md) Stage 3):**
+All five renderer-layer static evaluator leaks (`BindingResolver.fs`, `PreparedSources.fs`, `GridModel.fs`, `GridExport.fs`,
+and `GridEdit.fs`) are closed, `ComputeHost.fs` emits a clean dynamic `import()` chunk (`QueryEvaluator-*.js`), and Probe B
+proves that `samples/mvu-children` `Main.js` drops by **286,032 B minified (-16.3%) / 86,606 B gzip-9 (-17.0%)** once two
+upstream `Fuaran.Compute.*` 0.58.0 module-level Rollup blockers are resolved in `fuaran-core-compute`:
+1. `Fuaran.Compute.ColumnOps`'s unannotated top-level `ColumnOps_streamWitness = new StreamWitness$3(ColumnOps_apply, ...)` value, which prevents Rollup from tree-shaking `ColumnOps_apply -> DataFrame.evalPipeline` whenever `ColumnOp` codec types are imported.
+2. `Fuaran.Compute.DataFrame`'s single ES module `DataFrame.fs.js` exporting both static codec/schema helpers (`aggFnTag`, `derivedColumnType`, `rowTokenString`) and `evalPipeline*`/`evalPrepared`, which prevents Rollup from moving the dynamically imported evaluator exports out of `Main.js` into `QueryEvaluator-*.js`.

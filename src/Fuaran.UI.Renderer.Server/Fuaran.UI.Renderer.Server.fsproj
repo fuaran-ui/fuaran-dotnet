@@ -42,6 +42,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+    <!-- Phase 3359 — wire the synchronous reference evaluator automatically for SSR hosts. -->
+    <ProjectReference Include="..\Fuaran.UI.Query\Fuaran.UI.Query.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Renderer.Core\Fuaran.UI.Renderer.Core.fsproj" />
     <ProjectReference Include="..\Fuaran.UI.Charts\Fuaran.UI.Charts.fsproj" />
     <!-- The canonical wire-format encoder, for the Phase 143 hydration-ready

@@ -146,6 +146,10 @@
     <!-- Phase 3125 (D89) - a chart with many marks, painted on a canvas: the pure
          scene and its point index, and the component Render.fs mounts. -->
     <Compile Include="DrawingCanvas.fs" />
+    <!-- Phase 3359 (D110) — browser dynamic-import compute-evaluator host.
+         Before Render.fs, which wraps nodes that encounter Binding.Transform /
+         Binding.Expr before an evaluator is installed. -->
+    <Compile Include="ComputeHost.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Hydration.fs" />
     <Compile Include="MathEnhance.fs" />
@@ -159,6 +163,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuaran.UI\Fuaran.UI.fsproj" />
+    <!-- Phase 3359 (D110) — opt-in compute evaluator chunk, reached ONLY via
+         `importValueDynamic QueryEvaluator.bundle` in ComputeHost.fs under Fable
+         so non-compute client entry chunks carry zero evaluator bytes. Both
+         packages ship fable/ sources, keeping FablePackCheck closed. -->
+    <ProjectReference Include="..\Fuaran.UI.Query\Fuaran.UI.Query.fsproj" />
     <!-- The emission-agnostic render spine (class names, accessibility,
          sanitize, binding resolution, locale formatting, deterministic ids).
          Extracted in Phase 138 so the client (Feliz) + server

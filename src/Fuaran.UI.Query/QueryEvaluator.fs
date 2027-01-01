@@ -30,11 +30,34 @@ open Fuaran.UI.Types
 [<RequireQualifiedAccess>]
 module QueryEvaluator =
 
+    /// Function record carrying the reference evaluator operations for single-value
+    /// dynamic `import()` in Fable browser hosts (`Fuaran.UI.Renderer.ComputeHost`,
+    /// Phase 3359).
+    type EvaluatorBundle =
+        { Prepare: Table -> Prepared
+          ToTable: Prepared -> Table
+          EvalPrepared:
+              (string -> Result<Table, EvalError>)
+                  -> Map<string, Cell>
+                  -> Transform list
+                  -> Prepared
+                  -> Result<Table, EvalError>
+          EvalPipeline:
+              (string -> Result<Table, EvalError>)
+                  -> Map<string, Cell>
+                  -> Transform list
+                  -> Table
+                  -> Result<Table, EvalError>
+          FormatError: EvalError -> string }
+
     /// Default `Ref` resolver refusing every reference as `EvalError.UnresolvedSource`.
     let noResolve: string -> Result<Table, EvalError> = DataFrame.noResolve
 
     /// Format an `EvalError` using the pinned reference evaluator's formatter.
     let errorString (e: EvalError) : string = DataFrame.errorString e
+
+    /// Prepare `input` once for repeated pipeline evaluations (`DataFrame.prepare`).
+    let prepare (input: Table) : Prepared = DataFrame.prepare input
 
     /// Evaluate `pipeline` over `input` in the empty environment with no `Ref` sources.
     let evalPipeline (pipeline: Transform list) (input: Table) : Result<Table, EvalError> =
@@ -60,6 +83,15 @@ module QueryEvaluator =
 
     /// Project a `Prepared` source back to a `Table`.
     let toTable (prepared: Prepared) : Table = DataFrame.toTable prepared
+
+    /// Single-value bundle of the reference evaluator operations for browser
+    /// dynamic `import()` (`importValueDynamic QueryEvaluator.bundle`, Phase 3359).
+    let bundle: EvaluatorBundle =
+        { Prepare = prepare
+          ToTable = toTable
+          EvalPrepared = evalPrepared
+          EvalPipeline = evalPipelineWithInEnv
+          FormatError = errorString }
 
     /// The pinned reference `Derivation.PipelineEvaluator`, returning formatted
     /// error strings on refusal.

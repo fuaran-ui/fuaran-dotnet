@@ -297,19 +297,22 @@ A renderer phase that claims something about elements adds its case there, besid
 in the render-cost benchmark, which no gate runs. `tests/fable-laws/fable-check.tests.ps1` plants each of the
 regressions above in the compiled renderer and requires the stage to go red on it.
 
-## Local pipeline evaluation: `Fuaran.UI.Query` (Phase 2539)
+## Local pipeline evaluation: `Fuaran.UI.Query` and `ComputeHost` (Phase 2539, Phase 3359, D110)
 
-`Fuaran.UI` core carries the `Fuaran.Compute` algebra types, wire codec (`DataFrameCodec`), and static schema walk
-(`SchemaWalk`), and makes zero direct calls to `DataFrame.evalPipeline*` or `DataFrame.evalPrepared`. Local
-pipeline execution lives in the opt-in `Fuaran.UI.Query` package:
+`Fuaran.UI` core and `Fuaran.UI.Renderer.Core` carry the `Fuaran.Compute` algebra/delta types, wire codec
+(`DataFrameCodec`), and static schema walk (`SchemaWalk`), and emit zero static Fable imports of
+`DataFrame.evalPipeline*` or `DataFrame.evalPrepared`. Local pipeline execution lives in the opt-in
+`Fuaran.UI.Query` package and enters the renderer through `BindingResolver.IComputeEvaluator`:
 
-| Host need | Packages required |
+| Host need | Packages & wiring |
 |---|---|
 | Decode, encode, validate (`PreEmitValidate`), read-set analysis (`BindingReadSet`), schema-only dashboard gating (`QuerySource.checkDashboard`), static schema tracing (`Derivation.traceSchema`), recipe JSON codec (`Recipe.decode` / `Recipe.encode`) | `Fuaran.UI` only — no `Fuaran.UI.Query` reference needed |
 | Local refinement over fetched rows (`QueryRefine.refineLocally`), derivation table tracing (`DerivationEval.trace`), offline recipe build/verify (`RecipeEval.build` / `RecipeEval.forChart` / `RecipeEval.forGrid` / `RecipeEval.verify*`), or direct `QueryEvaluator` calls | Add `Fuaran.UI.Query` |
-| Client or server rendering (`Fuaran.UI.Renderer`, `Fuaran.UI.Renderer.Server`, `Fuaran.UI.Renderer.Core`) | `Fuaran.UI.Renderer.Core` currently references `Fuaran.UI.Query` directly so `BindingResolver` and `GridExport` stay synchronous out of the box; Phase 3359 introduces an injectable renderer seam and browser dynamic `import()` over `Fuaran.UI.Query` so non-compute browser entry chunks drop the evaluator closure |
+| `.NET` and server-side rendering (`Fuaran.UI.Renderer.Server`, `Fuaran.UI.Renderer.Core`, `Fuaran.UI.ServerDriven`, `Fuaran.UI.AiTools`) | **Synchronous out of the box.** `BindingResolver` registers `defaultComputeEvaluator` under `#if !FABLE_COMPILER`, and `Fuaran.UI.Renderer.Server` explicitly wires `Fuaran.UI.Query.QueryEvaluator` in `Markup.fs`. Override per-render with `BindingResolver.withComputeEvaluator` if needed. |
+| Browser Fable rendering (`Fuaran.UI.Renderer`) — default zero-boilerplate posture | **Lazy dynamic `import()` on demand (`ComputeHost`).** Non-compute trees never invoke the evaluator loader. When a rendered tree encounters `Binding.Transform` or `Binding.Expr` with no pre-registered evaluator, `BindingResolver` reports `NotResolved` (emitting zero `RenderFailureTelemetry`), `ComputeHost` dynamically imports `QueryEvaluator.bundle` once, installs it, and re-renders waiting mounted subtrees to the exact reference output. |
+| Browser Fable rendering wanting instant first-frame pipeline evaluation | Call `ComputeHost.preload () : JS.Promise<unit>` ahead of first mount, or synchronously register an evaluator via `ComputeHost.register (ComputeHost.ofBundle QueryEvaluator.bundle)` / `BindingResolver.withComputeEvaluator`. |
 
-See [`COMPUTE-BUNDLE-READING.md`](COMPUTE-BUNDLE-READING.md) for the measured before/after byte attribution.
+See [`COMPUTE-BUNDLE-READING.md`](COMPUTE-BUNDLE-READING.md) and [`CLIENT-RENDER-COST.md`](CLIENT-RENDER-COST.md) for the measured before/after byte attribution.
 
 ## See also
 

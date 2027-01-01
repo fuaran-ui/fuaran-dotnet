@@ -108,6 +108,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fuaran.UI.ColourDesigner\Fuaran.UI.ColourDesigner.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI\Fuaran.UI.fsproj" />
+    <!-- Phase 3359: opt-in pipeline evaluator for Law 8 (BoardSnapshotLaw) and Law 15 (FragmentsLaw) under Fable. -->
+    <ProjectReference Include="..\..\src\Fuaran.UI.Query\Fuaran.UI.Query.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Drawing3D\Fuaran.UI.Drawing3D.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Charts3D\Fuaran.UI.Charts3D.fsproj" />
     <ProjectReference Include="..\..\src\Fuaran.UI.Ops\Fuaran.UI.Ops.fsproj" />

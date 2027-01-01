@@ -180,9 +180,38 @@ module GridEdit =
         | CellValue.Text s -> Ok(Cell.Str s)
         | other -> Ok(Cell.Str(Formatting.formatCellValue CellFormat.None other))
 
+    let private validateSetCell
+        (column: string)
+        (row: int)
+        (cell: Cell)
+        (table: Table)
+        : Result<unit, ColumnRejection> =
+        match table.Columns |> List.tryFind (fun c -> c.Name = column) with
+        | None -> Error(NoSuchColumn(column, Table.columnNames table))
+        | Some col ->
+            let rc = Table.rowCount table
+
+            if row < 0 || row >= rc then
+                Error(RowOutOfRange(row, rc))
+            else
+                match cell with
+                | Cell.Null -> Ok()
+                | _ ->
+                    match Cell.typeOf cell with
+                    | Some ty when ColumnType.widens ty col.Type -> Ok()
+                    | got ->
+                        let gotTag =
+                            match got with
+                            | Some ty -> ColumnType.tag ty
+                            | None -> "null"
+
+                        Error(CellTypeMismatch(column, ColumnType.tag col.Type, gotTag))
+
     /// The record for one committed cell edit: `SetCell(column, row, cell)` over
-    /// `table` (the value the destination holds), applied with the substrate
-    /// first so a refusal writes nothing. `row` is the index in `table`.
+    /// `table` (the value the destination holds), validated by the same columnar
+    /// `SetCell` rules `ColumnOps.apply` enforces so a refusal writes nothing
+    /// (without pulling `ColumnOps.apply`'s `ApplyTransform` / `DataFrame.evalPipeline`
+    /// branch into Fable client entry chunks, Phase 3359). `row` is the index in `table`.
     let ofCellEdit
         (key: string)
         (rowKeyField: string option)
@@ -200,9 +229,9 @@ module GridEdit =
         |> Result.bind (fun cell ->
             let op = SetCell(column, row, cell)
 
-            ColumnOps.apply op table
+            validateSetCell column row cell table
             |> Result.mapError Rejected
-            |> Result.map (fun _ ->
+            |> Result.map (fun () ->
                 { Key = key
                   RowKeyField = rowKeyField
                   Op = op }))

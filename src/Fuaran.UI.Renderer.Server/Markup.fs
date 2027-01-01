@@ -35,7 +35,33 @@ open System
 open System.Buffers
 open System.Collections.Frozen
 open System.Text
+open Fuaran.UI
 open Fuaran.UI.Renderer
+
+/// Synchronous `IComputeEvaluator` wired by `Fuaran.UI.Renderer.Server` over
+/// `Fuaran.UI.Query.QueryEvaluator` (Phase 3359, D110) so SSR `Binding.Transform`
+/// and `Binding.Expr` evaluation remains 100% synchronous with zero host setup.
+[<RequireQualifiedAccess>]
+module internal ServerComputeEvaluator =
+
+    let reference: BindingResolver.IComputeEvaluator =
+        { new BindingResolver.IComputeEvaluator with
+            member _.Prepare(table) = QueryEvaluator.prepare table
+            member _.ToTable(prepared) = QueryEvaluator.toTable prepared
+
+            member _.EvalPrepared(resolve, env, pipeline, prepared) =
+                QueryEvaluator.evalPrepared resolve env pipeline prepared
+
+            member _.EvalPipeline(resolve, env, pipeline, input) =
+                QueryEvaluator.evalPipelineWithInEnv resolve env pipeline input
+
+            member _.FormatError(error) = QueryEvaluator.errorString error }
+
+    let ensureRegistered () : unit =
+        if BindingResolver.currentComputeEvaluator () |> Option.isNone then
+            BindingResolver.registerComputeEvaluator reference
+
+    do BindingResolver.registerComputeEvaluator reference
 
 [<RequireQualifiedAccess>]
 module internal MarkupWriter =

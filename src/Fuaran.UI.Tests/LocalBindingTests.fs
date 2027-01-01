@@ -186,4 +186,53 @@ let tests =
                           "Defaults placeholder Parse returns an Error noting the gap"
                   | Ok _ -> failtest "Expected Defaults.localBinding.Parse to return Error"
               | other -> failtestf "Expected Defaults.localBinding to be Binding.Local, got %A" other
+          }
+
+          test
+              "Phase 3359 — Binding.Local over Binding.Expr resolves synchronously on .NET and honours per-sources evaluator" {
+              let exprInitial: Binding<float> =
+                  Binding.Expr(
+                      Fuaran.Compute.Binary(
+                          Fuaran.Compute.Add,
+                          Fuaran.Compute.ColExpr.Param "baseVal",
+                          Fuaran.Compute.ColExpr.Lit(Fuaran.Core.Cell.Float 25.0)
+                      ),
+                      Some
+                          [ { From = Binding.State("base", Some(Fuaran.Core.JVal.JFloat 100.0))
+                              Name = "baseVal"
+                              Field = None } ]
+                  )
+
+              let localOverExpr: Binding<float> =
+                  binding.local exprInitial LocalFlushTrigger.OnBlur (fun _ -> Action.dispatch NoOp) None (fun s ->
+                      match System.Double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture) with
+                      | true, v -> Ok v
+                      | false, _ -> Error "not a float")
+
+              let mutable evalCalls = 0
+              let inner = Fuaran.UI.Renderer.BindingResolver.defaultComputeEvaluator
+
+              let spy =
+                  { new Fuaran.UI.Renderer.BindingResolver.IComputeEvaluator with
+                      member _.Prepare(t) = inner.Prepare(t)
+                      member _.ToTable(p) = inner.ToTable(p)
+
+                      member _.EvalPrepared(resolve, env, pipeline, prepared) =
+                          evalCalls <- evalCalls + 1
+                          inner.EvalPrepared(resolve, env, pipeline, prepared)
+
+                      member _.EvalPipeline(resolve, env, pipeline, input) =
+                          inner.EvalPipeline(resolve, env, pipeline, input)
+
+                      member _.FormatError(error) = inner.FormatError(error) }
+
+              let sources =
+                  Fuaran.UI.Renderer.BindingResolver.empty
+                  |> Fuaran.UI.Renderer.BindingResolver.withComputeEvaluator spy
+
+              match Fuaran.UI.Renderer.BindingResolver.resolveScalarFloat sources localOverExpr with
+              | Fuaran.UI.Renderer.BindingResolver.Resolved v ->
+                  Expect.equal v 125.0 "Local over Expr resolves synchronously on .NET"
+                  Expect.equal evalCalls 1 "per-sources spy evaluator handled the Expr initial value"
+              | other -> failtestf "Expected Resolved 125.0, got %A" other
           } ]
