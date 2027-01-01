@@ -58,11 +58,31 @@ exist before the handshake or there is nothing to check. Two endpoints give the
 two transports the same shape: one mints the principal-bound token, the other
 refuses anything not carrying it.
 
-`SameSite=Strict` is doing specific work here. A browser applies no same-origin
-policy to a WebSocket handshake, so an attacker's page can open a socket to your
-server with the victim's cookies attached — cross-site WebSocket hijacking. A
-Strict cookie is not sent on that handshake, so the upgrade carries no token and
-is refused.
+`SameSite=Strict` is doing specific work here, and it is paired with the shared
+origin check (`Fuaran.UI.ServerDriven.OriginCheck`, Phase 3356). A browser
+applies no same-origin policy to a WebSocket handshake, and a `SameSite=Strict`
+cookie still travels between sibling subdomains (`*.example.com`). Both
+`GET /live/ws-token` and `GET /live/ws` (pre-accept) call `OriginCheck.check` —
+the same function the SSE backend calls on `POST /live/event`:
+
+- **Default (`AllowedOrigins = []`, `AllowNonBrowserCallers = false`):** only
+  the request's own `scheme://host[:port]` is allowed. Requests with a
+  different origin, sibling subdomain, `"Origin: null"`, duplicate `Origin`
+  headers, or a non-`same-origin` `Sec-Fetch-Site` are refused **403**. A
+  request proving no origin (neither `Origin` nor `Sec-Fetch-Site:
+  same-origin`) is also refused **403** by default.
+- **Explicit allowlist (`AllowedOrigins`):** set `AllowedOrigins` on
+  `LiveWsConfig` to list the canonical HTTP(S) origins permitted to connect.
+  Wildcards (`"*"`) and `"null"` are rejected so the allowlist fails closed.
+- **Non-browser clients (`AllowNonBrowserCallers = true`):** hosts serving
+  headless/native clients that send neither `Origin` nor `Sec-Fetch-Site` opt
+  in explicitly on `LiveWsConfig` (requests that *do* present `Origin` or
+  `Sec-Fetch-Site` are still checked).
+- **Rejection hook (`OnOriginRejected`):** every origin refusal is logged via
+  `ILoggerFactory` (or stderr fallback) using the log-safe
+  `OriginRefusal.describe` and passed to `config.OnOriginRejected` with its
+  typed `OriginRefusal` reason (`MissingOrigin`, `MalformedOrigin`,
+  `OriginNotAllowed`, `CrossSiteFetchMetadata`).
 
 **The host must still layer authentication in front of these paths.** The
 principal resolver reflects whatever identity that authentication established;

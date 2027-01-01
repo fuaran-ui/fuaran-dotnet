@@ -230,6 +230,9 @@ let query (tab: string option) (lastSeq: int option) =
 let requestAs (l: Live) (user: string) (cookie: string option) (tab: string option) (lastSeq: int option) =
     let ctx = DefaultHttpContext()
     ctx.RequestServices <- l.App.Services
+    ctx.Request.Scheme <- "https"
+    ctx.Request.Host <- HostString "app.example.com"
+    ctx.Request.Headers["Origin"] <- "https://app.example.com"
     ctx.Request.Headers[userHeader] <- user
     ctx.Request.QueryString <- query tab lastSeq
 

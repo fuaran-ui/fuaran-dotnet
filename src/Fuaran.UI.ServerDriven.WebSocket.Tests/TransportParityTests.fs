@@ -34,7 +34,10 @@ open System.Threading.Tasks
 open Expecto
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
+open Microsoft.AspNetCore.Http.Features
+open Microsoft.Extensions.Primitives
 open Fuaran.UI.ServerDriven
+open Fuaran.UI.ServerDriven.OriginCheck
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.Driver
 open Fuaran.UI.ServerDriven.WebSocket
@@ -174,6 +177,28 @@ let parityTests =
 
               Expect.notEqual ws.TokenPath ws.Path "the mint path and the socket path are distinct"
               Expect.isTrue (ws.TokenPath.StartsWith "/") "the mint path is rooted"
+          }
+
+          test "both transports default to the SAME fail-closed origin policy (Phase 3356)" {
+              let sse = sseConfig ()
+              let ws = wsConfig ()
+
+              Expect.equal ws.AllowedOrigins sse.AllowedOrigins "both default to identical AllowedOrigins"
+
+              Expect.equal
+                  sse.AllowedOrigins
+                  OriginPolicy.defaultPolicy.AllowedOrigins
+                  "both read AllowedOrigins from OriginPolicy.defaultPolicy"
+
+              Expect.equal
+                  ws.AllowNonBrowserCallers
+                  sse.AllowNonBrowserCallers
+                  "both default to identical AllowNonBrowserCallers"
+
+              Expect.equal
+                  sse.AllowNonBrowserCallers
+                  OriginPolicy.defaultPolicy.AllowNonBrowserCallers
+                  "both read AllowNonBrowserCallers from OriginPolicy.defaultPolicy"
           } ]
 
 // ─── Phase 3119: the hosted entries are held to the same behaviour ─────────
@@ -221,6 +246,9 @@ let private ssePosture () : Task<HostedPosture> =
             task {
                 let ctx = request user (Some cookie)
                 ctx.Request.Method <- "POST"
+                ctx.Request.Scheme <- "https"
+                ctx.Request.Host <- HostString "app.example.com"
+                ctx.Request.Headers["Origin"] <- "https://app.example.com"
                 ctx.Request.Headers[AspNetCore.Endpoints.TabHeader] <- "t1"
                 // An in-memory body; this suite is declared `pure`, so it names no
                 // stream type from the filesystem namespace (Phase 1553's roster rule).
@@ -309,3 +337,260 @@ let hostedParityTests =
               Expect.isFalse sse.CrossPrincipalReachedHost "a cross-principal request never reaches the host"
               Expect.isTrue sse.RefusalTold "a refused event is told to the client"
           } ]
+
+// ─── Phase 3356: both live transports give the SAME answer for every origin case ─
+
+type private OriginCase =
+    { Name: string
+      Policy: OriginPolicy
+      Scheme: string
+      Host: string
+      Origins: string list
+      SecFetchSites: string list }
+
+type private OriginAnswer =
+    { Admitted: bool
+      RefusalStatus403: bool
+      HookReasons: OriginRefusal list }
+
+let private applyOriginHeaders (ctx: DefaultHttpContext) (c: OriginCase) =
+    ctx.Request.Scheme <- c.Scheme
+
+    if not (String.IsNullOrEmpty c.Host) then
+        ctx.Request.Host <- HostString c.Host
+
+    if not c.Origins.IsEmpty then
+        ctx.Request.Headers["Origin"] <- StringValues(Array.ofList c.Origins)
+
+    if not c.SecFetchSites.IsEmpty then
+        ctx.Request.Headers["Sec-Fetch-Site"] <- StringValues(Array.ofList c.SecFetchSites)
+
+let private sseOriginAnswer (c: OriginCase) : Task<OriginAnswer> =
+    task {
+        let host = RecordingHost()
+        let rejections = ResizeArray<OriginRefusal>()
+
+        let config =
+            { AspNetCore.Endpoints.defaultAsyncConfig<int, int> () with
+                ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                AllowedOrigins = c.Policy.AllowedOrigins
+                AllowNonBrowserCallers = c.Policy.AllowNonBrowserCallers
+                OnOriginRejected = fun r -> rejections.Add r }
+
+        let app = WebApplication.CreateBuilder().Build()
+        let registry = AspNetCore.Endpoints.mapFuaranLiveHosted app config host.Connect
+
+        use abort = new CancellationTokenSource()
+        let streamCtx = DefaultHttpContext()
+        streamCtx.RequestServices <- app.Services
+        streamCtx.RequestAborted <- abort.Token
+        streamCtx.Request.Headers[userHeader] <- "alice"
+        let streamRun = (delegateAt app config.StreamPath).Invoke streamCtx
+        let! registered = eventually (fun () -> registry.Count = 1)
+        Expect.isTrue registered "SSE parity: stream registered"
+        let set = string streamCtx.Response.Headers["Set-Cookie"]
+
+        let token =
+            Uri.UnescapeDataString(set.Substring(config.CookieName.Length + 1).Split(';').[0])
+
+        let postCtx = DefaultHttpContext()
+        postCtx.RequestServices <- app.Services
+        postCtx.Request.Method <- "POST"
+        postCtx.Request.Headers[userHeader] <- "alice"
+        postCtx.Request.Headers["Cookie"] <- $"{config.CookieName}={Uri.EscapeDataString token}"
+        applyOriginHeaders postCtx c
+
+        postCtx.Request.Body <-
+            (new ByteArrayContent(Encoding.UTF8.GetBytes """{"nodeId":"go","event":"click"}""")).ReadAsStream()
+
+        let! answered = within ((delegateAt app config.EventPath).Invoke postCtx)
+        Expect.isTrue answered "SSE parity: POST answered"
+
+        abort.Cancel()
+        let! _ = within streamRun
+
+        return
+            { Admitted = postCtx.Response.StatusCode = 204 && host.Events.Length = 1
+              RefusalStatus403 = postCtx.Response.StatusCode = 403
+              HookReasons = List.ofSeq rejections }
+    }
+
+let private wsOriginAnswer (c: OriginCase) : Task<OriginAnswer> =
+    task {
+        let host = RecordingHost()
+        let rejections = ResizeArray<OriginRefusal>()
+
+        let config =
+            { Endpoints.defaultWsAsyncConfig<int, Msg> () with
+                ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                AllowedOrigins = c.Policy.AllowedOrigins
+                AllowNonBrowserCallers = c.Policy.AllowNonBrowserCallers
+                OnOriginRejected = fun r -> rejections.Add r }
+
+        let app = WebApplication.CreateBuilder().Build()
+        let _ = Endpoints.mapFuaranLiveWebSocketHosted app config host.Connect
+        let token = ConnToken.sign config.Secret "alice" (Guid.NewGuid().ToString "N")
+
+        let server, _ = socketPair ()
+        let upgrade = SocketUpgrade server
+        use abort = new CancellationTokenSource()
+        let ctx = DefaultHttpContext()
+        ctx.RequestServices <- app.Services
+        ctx.RequestAborted <- abort.Token
+        ctx.Request.Headers[userHeader] <- "alice"
+        ctx.Request.Headers["Cookie"] <- $"{config.CookieName}={Uri.EscapeDataString token}"
+        applyOriginHeaders ctx c
+        ctx.Features.Set<IHttpWebSocketFeature> upgrade
+
+        let run = (delegateAt app config.Path).Invoke ctx
+        let! first = Task.WhenAny(run, upgrade.Accepted)
+
+        if obj.ReferenceEquals(first, upgrade.Accepted) then
+            abort.Cancel()
+            let! ended = within run
+            Expect.isTrue ended "WS parity: accepted socket ends after cancel"
+        else
+            let! ended = within run
+            Expect.isTrue ended "WS parity: refused upgrade ends"
+
+        return
+            { Admitted = upgrade.WasAccepted && host.Requests.Length = 1
+              RefusalStatus403 = ctx.Response.StatusCode = 403
+              HookReasons = List.ofSeq rejections }
+    }
+
+let private originParityCases: OriginCase list =
+    let explicitPolicy =
+        { OriginPolicy.defaultPolicy with
+            AllowedOrigins = [ "https://portal.example.com" ] }
+
+    let nonBrowserPolicy =
+        { OriginPolicy.defaultPolicy with
+            AllowNonBrowserCallers = true }
+
+    [ { Name = "same-origin with Origin and Sec-Fetch-Site: same-origin"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://app.example.com" ]
+        SecFetchSites = [ "same-origin" ] }
+      { Name = "same-origin with Origin only"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://app.example.com" ]
+        SecFetchSites = [] }
+      { Name = "same-origin via Sec-Fetch-Site: same-origin with no Origin"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = []
+        SecFetchSites = [ "same-origin" ] }
+      { Name = "no Origin and no Sec-Fetch-Site under default policy"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = []
+        SecFetchSites = [] }
+      { Name = "cross-origin Origin header under default policy"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://evil.example.com" ]
+        SecFetchSites = [ "cross-site" ] }
+      { Name = "sibling subdomain under default policy"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://sub.example.com" ]
+        SecFetchSites = [ "same-site" ] }
+      { Name = "scheme mismatch under default policy"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "http://app.example.com" ]
+        SecFetchSites = [] }
+      { Name = "port mismatch under default policy"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://app.example.com:8443" ]
+        SecFetchSites = [] }
+      { Name = "Origin: null"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "null" ]
+        SecFetchSites = [] }
+      { Name = "duplicate Origin headers"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://app.example.com"; "https://evil.example.com" ]
+        SecFetchSites = [] }
+      { Name = "no Origin with Sec-Fetch-Site: cross-site"
+        Policy = OriginPolicy.defaultPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = []
+        SecFetchSites = [ "cross-site" ] }
+      { Name = "listed AllowedOrigins origin with Sec-Fetch-Site: cross-site"
+        Policy = explicitPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://portal.example.com" ]
+        SecFetchSites = [ "cross-site" ] }
+      { Name = "unlisted origin under explicit AllowedOrigins"
+        Policy = explicitPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://other.example.com" ]
+        SecFetchSites = [ "cross-site" ] }
+      { Name = "missing origin under explicit AllowedOrigins"
+        Policy = explicitPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = []
+        SecFetchSites = [] }
+      { Name = "non-browser caller admitted when AllowNonBrowserCallers = true"
+        Policy = nonBrowserPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = []
+        SecFetchSites = [] }
+      { Name = "cross-origin still refused when AllowNonBrowserCallers = true"
+        Policy = nonBrowserPolicy
+        Scheme = "https"
+        Host = "app.example.com"
+        Origins = [ "https://evil.example.com" ]
+        SecFetchSites = [ "cross-site" ] } ]
+
+[<Tests>]
+let originParityTests =
+    testSequenced
+    <| testList
+        "Transport parity — shared origin check (Phase 3356)"
+        [ for c in originParityCases do
+              testTask $"SSE and WebSocket give the same answer: {c.Name}" {
+                  let! sse = sseOriginAnswer c
+                  let! ws = wsOriginAnswer c
+                  Expect.equal ws sse $"SSE and WebSocket must agree on '{c.Name}'"
+
+                  let expectedOk =
+                      match
+                          OriginCheck.check
+                              c.Policy
+                              { RequestOrigin =
+                                  if String.IsNullOrEmpty c.Host then
+                                      None
+                                  else
+                                      Some $"{c.Scheme}://{c.Host}"
+                                OriginHeaders = c.Origins
+                                SecFetchSiteHeaders = c.SecFetchSites }
+                      with
+                      | Ok() -> true
+                      | Error _ -> false
+
+                  Expect.equal sse.Admitted expectedOk $"both transports agree with OriginCheck.check on '{c.Name}'"
+                  Expect.equal sse.RefusalStatus403 (not expectedOk) $"403 iff refused on '{c.Name}'"
+              } ]

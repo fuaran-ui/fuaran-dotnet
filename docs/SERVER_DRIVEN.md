@@ -301,6 +301,48 @@ The inbound JSON parse now lives **once** in `Fuaran.UI.ServerDriven.Inbound`
   (missing / mistyped fields) is **not** a parse failure – it parses to a
   safe-empty `LiveEvent` the G1 boundary then rejects, exactly as before.
 
+### Shared origin check – one rule across SSE POST and WebSocket (Phase 3356)
+
+Both live transports enforce the **same** pure, ASP.NET-free origin check in
+`Fuaran.UI.ServerDriven.OriginCheck` (`OriginCheck.check : OriginPolicy ->
+OriginRequest -> Result<unit, OriginRefusal>`), over `Origin`,
+`Sec-Fetch-Site`, the request's own `Scheme` + `Host`, and the host's
+`OriginPolicy`:
+
+- **Endpoints checked:** the SSE event POST (`POST EventPath`) and both
+  WebSocket endpoints (`GET TokenPath` and `GET Path`, pre-accept).
+- **Default (`AllowedOrigins = []`, `AllowNonBrowserCallers = false`):**
+  only the request's own origin is allowed. A request carrying an `Origin`
+  header must match the request's canonicalised `scheme://host[:port]` (and
+  must not be contradicted by a non-`same-origin` `Sec-Fetch-Site`). A request
+  with no `Origin` passes only when `Sec-Fetch-Site: same-origin` is present
+  (for example a browser's same-origin `fetch("/live/ws-token")`). A request
+  that proves no origin at all (neither `Origin` nor `Sec-Fetch-Site:
+  same-origin`), `"Origin: null"`, duplicate headers, or a cross-origin /
+  sibling-subdomain origin is refused **403 Forbidden** before cookies are
+  checked, bodies are read, or sockets are accepted.
+- **Explicit allowlist (`AllowedOrigins` non-empty):** only canonicalised
+  HTTP(S) origins listed here are admitted (cross-site or same-site
+  `Sec-Fetch-Site` is allowed for listed origins). Wildcards (`"*"`) and
+  `"null"` fail canonicalisation and are ignored, so the allowlist fails
+  closed.
+- **Non-browser callers (`AllowNonBrowserCallers = true`):** a host that
+  deliberately serves non-browser clients (CLIs, services, native apps)
+  sending neither `Origin` nor `Sec-Fetch-Site` opts in explicitly on
+  `LiveAppConfig` / `LiveWsConfig`. Even when enabled, any request that
+  *does* carry an `Origin` or `Sec-Fetch-Site` header is still enforced.
+- **Rejection hook (`OnOriginRejected : OriginRefusal -> unit`):** both
+  `LiveAppConfig` and `LiveWsConfig` expose `OnOriginRejected` (default
+  `ignore`), and both transports also log every refusal at warning level via
+  `ILoggerFactory` (category `Fuaran.UI.ServerDriven`, falling back to stderr)
+  using the log-safe `OriginRefusal.describe` (never interpolating raw client
+  header values). The four typed reasons are `MissingOrigin`,
+  `MalformedOrigin`, `OriginNotAllowed`, and `CrossSiteFetchMetadata`.
+
+The transport-parity suite (`TransportParityTests.fs`) drives both transports
+through the same matrix of origin cases and asserts identical admission, `403`
+status, and `OnOriginRejected` reasons on every case.
+
 ### Attributed durability – the journal names the real user
 
 `LiveConnection.EnableDurability(store, ?userId, …)` already stamps every

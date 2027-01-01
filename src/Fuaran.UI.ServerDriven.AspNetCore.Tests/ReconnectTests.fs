@@ -114,6 +114,9 @@ let private click (l: Live) (token: string) (tab: string option) : Task<int> =
         let ctx = DefaultHttpContext()
         ctx.RequestServices <- l.App.Services
         ctx.Request.Method <- "POST"
+        ctx.Request.Scheme <- "https"
+        ctx.Request.Host <- HostString "app.example.com"
+        ctx.Request.Headers["Origin"] <- "https://app.example.com"
         ctx.Request.Headers["Cookie"] <- $"{l.Config.CookieName}={token}"
         tab |> Option.iter (fun t -> ctx.Request.Headers[TabHeader] <- t)
         ctx.Request.Body <- new MemoryStream(Encoding.UTF8.GetBytes """{"nodeId":"go","event":"click"}""")

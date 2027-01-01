@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="WireTests.fs" />
     <Compile Include="LoweringTests.fs" />
+    <Compile Include="OriginCheckTests.fs" />
     <Compile Include="ValidationTests.fs" />
     <Compile Include="DriverTests.fs" />
     <Compile Include="ChannelTests.fs" />

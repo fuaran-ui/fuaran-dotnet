@@ -12,6 +12,7 @@ open Microsoft.AspNetCore.Builder
 open Microsoft.Extensions.Logging
 open Microsoft.Extensions.Primitives
 open Fuaran.UI.ServerDriven
+open Fuaran.UI.ServerDriven.OriginCheck
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.Driver
 
@@ -78,6 +79,13 @@ open Fuaran.UI.ServerDriven.Driver
 /// cannot be compared with the other transport's, so parity between them was
 /// unassertable. Defaults to `LiveLimits.defaultMaxInboundBytes` (1 MB), the
 /// single place both transports read it from.
+///
+/// `AllowedOrigins`, `AllowNonBrowserCallers` and `OnOriginRejected` (Phase
+/// 3356) configure the shared origin check (`OriginCheck.check`) on inbound
+/// event POSTs, matching `LiveWsConfig`. When `AllowedOrigins` is empty
+/// (default), only same-origin requests are allowed and requests proving no
+/// origin are refused 403 unless `AllowNonBrowserCallers` is `true`. Every
+/// origin refusal is logged and reported to `OnOriginRejected`.
 type LiveAppConfig<'Model, 'Msg> =
     { StreamPath: string
       EventPath: string
@@ -85,6 +93,9 @@ type LiveAppConfig<'Model, 'Msg> =
       Secret: byte[]
       ResolvePrincipal: HttpContext -> string
       MaxBodyBytes: int64
+      AllowedOrigins: string list
+      AllowNonBrowserCallers: bool
+      OnOriginRejected: OriginRefusal -> unit
       MakeSession: unit -> LiveSession<'Model, 'Msg>
       ConfigureConnection: string -> LiveConnection<'Model, 'Msg> -> unit }
 
@@ -98,8 +109,8 @@ let defaultResolvePrincipal (ctx: HttpContext) : string =
     | identity -> identity.Name |> Option.ofObj |> Option.defaultValue ""
 
 /// Default paths (`/live/stream`, `/live/event`) + cookie (`fuaran-conn`) + a
-/// fresh per-process HMAC secret + the default principal resolver + a no-op
-/// connection configurator.
+/// fresh per-process HMAC secret + the default principal resolver + same-origin
+/// enforcement + a no-op connection configurator.
 let defaultConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveAppConfig<'Model, 'Msg> =
     { StreamPath = "/live/stream"
       EventPath = "/live/event"
@@ -107,6 +118,9 @@ let defaultConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveAppConf
       Secret = ConnToken.freshSecret ()
       ResolvePrincipal = defaultResolvePrincipal
       MaxBodyBytes = LiveLimits.defaultMaxInboundBytes
+      AllowedOrigins = OriginPolicy.defaultPolicy.AllowedOrigins
+      AllowNonBrowserCallers = OriginPolicy.defaultPolicy.AllowNonBrowserCallers
+      OnOriginRejected = ignore
       MakeSession = makeSession
       ConfigureConnection = fun _ _ -> () }
 
@@ -532,54 +546,108 @@ let private readBoundedBodyAsync
                 | None -> ()
         }
 
+let private headerValues (ctx: HttpContext) (name: string) : string list =
+    match ctx.Request.Headers.TryGetValue name with
+    | true, values when values.Count > 0 ->
+        [ for i in 0 .. values.Count - 1 ->
+              match values.[i] with
+              | null -> ""
+              | s -> s ]
+    | _ -> []
+
+let private originRequestOf (ctx: HttpContext) : OriginRequest =
+    let requestOrigin =
+        if ctx.Request.Host.HasValue && not (String.IsNullOrWhiteSpace ctx.Request.Scheme) then
+            Some(sprintf "%s://%s" ctx.Request.Scheme ctx.Request.Host.Value)
+        else
+            None
+
+    { RequestOrigin = requestOrigin
+      OriginHeaders = headerValues ctx "Origin"
+      SecFetchSiteHeaders = headerValues ctx "Sec-Fetch-Site" }
+
+let private reportOriginRefusal (config: LiveAppConfig<'Model, 'Msg>) (ctx: HttpContext) (reason: OriginRefusal) =
+    let loggerFactory =
+        match box ctx.RequestServices with
+        | :? IServiceProvider as sp ->
+            match sp.GetService typeof<ILoggerFactory> with
+            | :? ILoggerFactory as lf -> Some lf
+            | _ -> None
+        | _ -> None
+
+    match loggerFactory with
+    | Some lf ->
+        let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
+        logger.LogWarning("Fuaran live SSE event rejected: {Reason}", OriginRefusal.describe reason)
+    | None -> eprintfn "[Fuaran] live SSE event rejected: %s" (OriginRefusal.describe reason)
+
+    config.OnOriginRejected reason
+
+let private checkOrigin (config: LiveAppConfig<'Model, 'Msg>) (ctx: HttpContext) : bool =
+    let policy: OriginPolicy =
+        { AllowedOrigins = config.AllowedOrigins
+          AllowNonBrowserCallers = config.AllowNonBrowserCallers }
+
+    match OriginCheck.check policy (originRequestOf ctx) with
+    | Ok() -> true
+    | Error reason ->
+        reportOriginRefusal config ctx reason
+        false
+
 let private eventHandler
     (config: LiveAppConfig<'Model, 'Msg>)
     (registry: ConnectionRegistry)
     (ctx: HttpContext)
     : Task =
-    task {
-        // Verify the signed connId token against the request principal (Phase 211,
-        // C1): a missing / forged / cross-principal cookie yields no connId and is
-        // rejected 401, never routed. The registry lookup is no longer the entire
-        // gate — the cryptographic binding is. The event routes to the stream of
-        // the tab that sent it (Phase 1928): the cookie binds the principal, the
-        // tab id selects the connection.
-        let principal = config.ResolvePrincipal ctx
+    // Phase 3356 — enforce the shared origin check before authenticating
+    // the cookie, reading the body or touching any live connection.
+    if not (checkOrigin config ctx) then
+        ctx.Response.StatusCode <- 403 // Forbidden — cross-origin or unproven-origin event POST refused
+        Task.CompletedTask
+    else
+        task {
+            // Verify the signed connId token against the request principal (Phase 211,
+            // C1): a missing / forged / cross-principal cookie yields no connId and is
+            // rejected 401, never routed. The registry lookup is no longer the entire
+            // gate — the cryptographic binding is. The event routes to the stream of
+            // the tab that sent it (Phase 1928): the cookie binds the principal, the
+            // tab id selects the connection.
+            let principal = config.ResolvePrincipal ctx
 
-        match boundId config principal ctx, tryTab ctx with
-        | None, _ -> ctx.Response.StatusCode <- 401 // Unauthorized — unbound / forged connId
-        | Some _, Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
-        | Some id, Ok tab ->
-            let connId = LiveReconnect.connectionKey id tab
-            // Phase 3036 — enforce `MaxBodyBytes` both pre-read (when `Content-Length`
-            // is advertised) AND during streaming (closing chunked / HTTP/2 bodies
-            // that omit or under-declare `Content-Length`).
-            let maxBodyBytes = config.MaxBodyBytes
+            match boundId config principal ctx, tryTab ctx with
+            | None, _ -> ctx.Response.StatusCode <- 401 // Unauthorized — unbound / forged connId
+            | Some _, Error() -> ctx.Response.StatusCode <- 400 // Bad Request — malformed tab id
+            | Some id, Ok tab ->
+                let connId = LiveReconnect.connectionKey id tab
+                // Phase 3036 — enforce `MaxBodyBytes` both pre-read (when `Content-Length`
+                // is advertised) AND during streaming (closing chunked / HTTP/2 bodies
+                // that omit or under-declare `Content-Length`).
+                let maxBodyBytes = config.MaxBodyBytes
 
-            match ctx.Request.ContentLength |> Option.ofNullable with
-            | Some len when len > maxBodyBytes || len < 0L -> ctx.Response.StatusCode <- 413 // Payload Too Large
-            | _ ->
-                match! readBoundedBodyAsync ctx.Request.Body maxBodyBytes ctx.RequestAborted with
-                | Error() -> ctx.Response.StatusCode <- 413 // Payload Too Large
-                | Ok body ->
-                    // Guarded parse (Phase 211, C2/M1): a malformed body is a clean 400,
-                    // never an unhandled exception; both transports share this seam.
-                    match Inbound.tryParseLiveEvent connId body with
-                    | None -> ctx.Response.StatusCode <- 400 // Bad Request — malformed body
-                    | Some ev ->
-                        let admitted =
-                            match registry.TryGet connId with
-                            | Some conn -> admit conn ev
-                            | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
+                match ctx.Request.ContentLength |> Option.ofNullable with
+                | Some len when len > maxBodyBytes || len < 0L -> ctx.Response.StatusCode <- 413 // Payload Too Large
+                | _ ->
+                    match! readBoundedBodyAsync ctx.Request.Body maxBodyBytes ctx.RequestAborted with
+                    | Error() -> ctx.Response.StatusCode <- 413 // Payload Too Large
+                    | Ok body ->
+                        // Guarded parse (Phase 211, C2/M1): a malformed body is a clean 400,
+                        // never an unhandled exception; both transports share this seam.
+                        match Inbound.tryParseLiveEvent connId body with
+                        | None -> ctx.Response.StatusCode <- 400 // Bad Request — malformed body
+                        | Some ev ->
+                            let admitted =
+                                match registry.TryGet connId with
+                                | Some conn -> admit conn ev
+                                | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
 
-                        // Phase 3119 — a connection that refuses the event (its queue
-                        // is full) is told to the client as 429, so it can back off.
-                        ctx.Response.StatusCode <-
-                            match admitted with
-                            | LiveAdmission.Accepted -> 204
-                            | LiveAdmission.Refused -> 429 // Too Many Requests
-    }
-    :> Task
+                            // Phase 3119 — a connection that refuses the event (its queue
+                            // is full) is told to the client as 429, so it can back off.
+                            ctx.Response.StatusCode <-
+                                match admitted with
+                                | LiveAdmission.Accepted -> 204
+                                | LiveAdmission.Refused -> 429 // Too Many Requests
+        }
+        :> Task
 
 /// The two endpoints every map shares, over `opener`.
 let private mapWith (app: IEndpointRouteBuilder) (config: LiveAppConfig<'Model, 'Msg>) (opener: Opener) =

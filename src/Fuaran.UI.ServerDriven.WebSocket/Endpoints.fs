@@ -10,8 +10,10 @@ open System.Threading.Tasks
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Routing
 open Microsoft.AspNetCore.Builder
+open Microsoft.Extensions.Logging
 open Microsoft.Extensions.Primitives
 open Fuaran.UI.ServerDriven
+open Fuaran.UI.ServerDriven.OriginCheck
 open Fuaran.UI.ServerDriven.Driver
 open Fuaran.UI.ServerDriven.Validation
 
@@ -104,12 +106,19 @@ type LiveWsConfig<'Model, 'Msg> =
         Secret: byte[]
         ResolvePrincipal: HttpContext -> string
         MaxMessageBytes: int64
-        /// Phase 3036 — explicit `Origin` allowlist (`scheme://host[:port]`). When
-        /// empty (default), any request carrying an `Origin` header must match the
-        /// request's own `Scheme` + `Host` (closing sibling-subdomain CSWSH where
-        /// `SameSite=Strict` cookies still travel across `*.example.com`). When
-        /// non-empty, `Origin` is required and must match one of the configured entries.
+        /// Phase 3036 / 3356 — explicit `Origin` allowlist (`scheme://host[:port]`).
+        /// When empty (default), only the request's own origin is allowed (closing
+        /// sibling-subdomain CSWSH where `SameSite=Strict` cookies still travel
+        /// across subdomains). When non-empty, the request must prove one of the
+        /// configured entries.
         AllowedOrigins: string list
+        /// Phase 3356 — whether callers that are not browsers (sending neither
+        /// `Origin` nor `Sec-Fetch-Site`) are permitted. Default `false` (fail
+        /// closed: an upgrade or token request proving no origin is refused 403).
+        AllowNonBrowserCallers: bool
+        /// Phase 3356 — host hook called on every origin refusal (logged by
+        /// default via `ILoggerFactory` or stderr as well).
+        OnOriginRejected: OriginRefusal -> unit
         /// Phase 3036 — maximum concurrent active WebSocket upgrades across the endpoint.
         MaxConnections: int
         /// Phase 3036 — maximum concurrent active WebSocket upgrades from one client IP.
@@ -121,7 +130,7 @@ type LiveWsConfig<'Model, 'Msg> =
 
 /// Default WS path (`/live/ws`) + token mint path (`/live/ws-token`) + cookie
 /// (`fuaran-conn-ws`) + a fresh per-process HMAC secret + the default principal
-/// resolver + the SSE path's 1 MB message cap + same-origin CSWSH enforcement +
+/// resolver + the SSE path's 1 MB message cap + shared same-origin enforcement +
 /// connection/idle limits.
 let defaultWsConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveWsConfig<'Model, 'Msg> =
     { Path = "/live/ws"
@@ -130,7 +139,9 @@ let defaultWsConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveWsCon
       Secret = ConnToken.freshSecret ()
       ResolvePrincipal = defaultResolvePrincipal
       MaxMessageBytes = LiveLimits.defaultMaxInboundBytes
-      AllowedOrigins = []
+      AllowedOrigins = OriginPolicy.defaultPolicy.AllowedOrigins
+      AllowNonBrowserCallers = OriginPolicy.defaultPolicy.AllowNonBrowserCallers
+      OnOriginRejected = ignore
       MaxConnections = LiveWsDefaults.MaxConnections
       MaxConnectionsPerIp = LiveWsDefaults.MaxConnectionsPerIp
       IdleTimeout = LiveWsDefaults.IdleTimeout
@@ -207,70 +218,56 @@ let private boundId (config: LiveWsConfig<'Model, 'Msg>) (principal: string) (ct
 /// (Phase 2819, as an SSE stream naming its tab does since Phase 1928), so the
 /// tabs of one browser share one principal-bound id and are told apart by their
 /// tab; a tabless request mints a fresh id. A malformed tab id is refused 400.
-/// Canonicalize an HTTP(S) origin to `scheme://host[:nonDefaultPort]` (Phase 3036).
-/// Rejects `"null"`, relative strings, userinfo, non-root paths, queries and fragments.
-let private tryNormalizeOrigin (raw: string) : string option =
-    if String.IsNullOrWhiteSpace raw then
-        None
-    else
-        let trimmed = raw.Trim()
+let private headerValues (ctx: HttpContext) (name: string) : string list =
+    match ctx.Request.Headers.TryGetValue name with
+    | true, values when values.Count > 0 ->
+        [ for i in 0 .. values.Count - 1 ->
+              match values.[i] with
+              | null -> ""
+              | s -> s ]
+    | _ -> []
 
-        if String.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase) then
-            None
+let private originRequestOf (ctx: HttpContext) : OriginRequest =
+    let requestOrigin =
+        if ctx.Request.Host.HasValue && not (String.IsNullOrWhiteSpace ctx.Request.Scheme) then
+            Some(sprintf "%s://%s" ctx.Request.Scheme ctx.Request.Host.Value)
         else
-            match Uri.TryCreate(trimmed, UriKind.Absolute) with
-            | true, NonNull uri when
-                (String.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase)
-                 || String.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
-                && String.IsNullOrEmpty uri.UserInfo
-                && uri.AbsolutePath = "/"
-                && String.IsNullOrEmpty uri.Query
-                && String.IsNullOrEmpty uri.Fragment
-                && not (String.IsNullOrWhiteSpace uri.Host)
-                ->
-                let scheme = uri.Scheme.ToLowerInvariant()
-                let host = uri.Host.ToLowerInvariant()
+            None
 
-                if uri.IsDefaultPort then
-                    Some(sprintf "%s://%s" scheme host)
-                else
-                    Some(sprintf "%s://%s:%d" scheme host uri.Port)
+    { RequestOrigin = requestOrigin
+      OriginHeaders = headerValues ctx "Origin"
+      SecFetchSiteHeaders = headerValues ctx "Sec-Fetch-Site" }
+
+let private reportOriginRefusal (config: LiveWsConfig<'Model, 'Msg>) (ctx: HttpContext) (reason: OriginRefusal) =
+    let loggerFactory =
+        match box ctx.RequestServices with
+        | :? IServiceProvider as sp ->
+            match sp.GetService typeof<ILoggerFactory> with
+            | :? ILoggerFactory as lf -> Some lf
             | _ -> None
+        | _ -> None
 
-let private requestOrigin (ctx: HttpContext) : string option =
-    if not ctx.Request.Host.HasValue || String.IsNullOrWhiteSpace ctx.Request.Scheme then
-        None
-    else
-        tryNormalizeOrigin (sprintf "%s://%s" ctx.Request.Scheme ctx.Request.Host.Value)
+    match loggerFactory with
+    | Some lf ->
+        let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
+        logger.LogWarning("Fuaran live WebSocket request rejected: {Reason}", OriginRefusal.describe reason)
+    | None -> eprintfn "[Fuaran] live WebSocket request rejected: %s" (OriginRefusal.describe reason)
 
-/// Phase 3036 — validate the request's `Origin` header against `config.AllowedOrigins`
-/// (or against the request's own `Scheme` + `Host` when `AllowedOrigins` is empty).
+    config.OnOriginRejected reason
+
+/// Phase 3356 — validate the request's `Origin` and `Sec-Fetch-Site` through
+/// the shared core `OriginCheck.check`, reporting any refusal to the logger
+/// and `config.OnOriginRejected`.
 let private isOriginAllowed (config: LiveWsConfig<'Model, 'Msg>) (ctx: HttpContext) : bool =
-    let hasOrigin, values = ctx.Request.Headers.TryGetValue "Origin"
+    let policy: OriginPolicy =
+        { AllowedOrigins = config.AllowedOrigins
+          AllowNonBrowserCallers = config.AllowNonBrowserCallers }
 
-    if hasOrigin && values.Count > 1 then
+    match OriginCheck.check policy (originRequestOf ctx) with
+    | Ok() -> true
+    | Error reason ->
+        reportOriginRefusal config ctx reason
         false
-    else
-        let presented =
-            if hasOrigin && values.Count = 1 then
-                Some(string values)
-            else
-                None
-
-        match config.AllowedOrigins with
-        | [] ->
-            match presented with
-            | None -> true
-            | Some raw ->
-                match tryNormalizeOrigin raw, requestOrigin ctx with
-                | Some origin, Some expected -> String.Equals(origin, expected, StringComparison.Ordinal)
-                | _ -> false
-        | configured ->
-            let allowSet = configured |> List.choose tryNormalizeOrigin |> Set.ofList
-
-            match presented |> Option.bind tryNormalizeOrigin with
-            | Some origin -> allowSet.Contains origin
-            | None -> false
 
 /// Phase 3036 — active WebSocket connection gate enforcing global and per-IP caps.
 /// Per-IP entries are removed when their count returns to zero so IP churn never grows memory.

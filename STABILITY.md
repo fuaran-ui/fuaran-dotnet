@@ -7825,6 +7825,31 @@ document that declares no ceiling is exactly the control it was.
   everything that rode it is here. Phase 3266's change is of a higher class than that draft carried, so it ADVANCES the
   slot to the next minor. Phases 3267, 3268, 3269, 3278, 3279, 3294, 3298 and 3305 ride it.
 
+### What rides this slot — Phase 3356 (both live transports share one origin check)
+
+**Class: BREAKING (behavioural tightening on both live transports, plus new fields on `LiveAppConfig` and `LiveWsConfig`; rides the standing untagged `0.127.0` breaking draft slot without bumping `<Version>`).**
+
+- **Shared pure origin check (`src/Fuaran.UI.ServerDriven/OriginCheck.fs`):**
+  - Added ASP.NET-free, Fable-clean `Fuaran.UI.ServerDriven.OriginCheck` (`OriginRefusal`, `OriginRefusal.describe`, `OriginPolicy`, `OriginPolicy.defaultPolicy`, `OriginRequest`, `tryNormalizeOrigin`, `check`).
+  - Default policy (`AllowedOrigins = []`, `AllowNonBrowserCallers = false`): allows only the request's own canonicalised `scheme://host[:port]` (or `Sec-Fetch-Site: same-origin` when `Origin` is absent), and refuses cross-origin requests, sibling subdomains, `"Origin: null"`, duplicate/malformed headers, non-`same-origin` `Sec-Fetch-Site`, and requests proving no origin (`MissingOrigin`).
+  - Explicit `AllowedOrigins` admits listed canonical HTTP(S) origins (ignoring `"*"` and `"null"` so misconfiguration fails closed). `AllowNonBrowserCallers = true` admits requests carrying neither `Origin` nor `Sec-Fetch-Site` while continuing to check any request that does present them.
+- **SSE+POST (`src/Fuaran.UI.ServerDriven.AspNetCore/Endpoints.fs`):**
+  - `LiveAppConfig<'Model, 'Msg>` gains `AllowedOrigins: string list`, `AllowNonBrowserCallers: bool`, and `OnOriginRejected: OriginRefusal -> unit` (defaulting to `[]`, `false`, `ignore` in `defaultConfig` / `defaultAsyncConfig`).
+  - `POST EventPath` now runs `OriginCheck.check` before verifying the correlation cookie, reading the body, or routing to a connection, answering `403` on refusal, logging via `ILoggerFactory` (or stderr fallback), and calling `config.OnOriginRejected`.
+- **WebSocket (`src/Fuaran.UI.ServerDriven.WebSocket/Endpoints.fs`):**
+  - `LiveWsConfig<'Model, 'Msg>` gains `AllowNonBrowserCallers: bool` and `OnOriginRejected: OriginRefusal -> unit` alongside its existing `AllowedOrigins: string list` (defaulting to `false` and `ignore` in `defaultWsConfig` / `defaultWsAsyncConfig`).
+  - Removed the WebSocket-private `tryNormalizeOrigin` / `requestOrigin` / `isOriginAllowed` copy; both `GET TokenPath` and `GET Path` (pre-accept) now call `OriginCheck.check`, log refusals, and invoke `config.OnOriginRejected`. Requests carrying neither `Origin` nor `Sec-Fetch-Site: same-origin` are now refused `403` by default even when `AllowedOrigins` is empty.
+
+**What a host changes.**
+
+| Before | After |
+|---|---|
+| `LiveAppConfig` record literal constructed without `defaultConfig` / `defaultAsyncConfig` | supply `AllowedOrigins`, `AllowNonBrowserCallers`, and `OnOriginRejected` (or start from `defaultConfig` / `defaultAsyncConfig` with `with`) |
+| `LiveWsConfig` record literal constructed without `defaultWsConfig` / `defaultWsAsyncConfig` | supply `AllowNonBrowserCallers` and `OnOriginRejected` (or start from `defaultWsConfig` / `defaultWsAsyncConfig` with `with`) |
+| Cross-origin SSE event POST (e.g. separate frontend origin) | add the frontend origin to `LiveAppConfig.AllowedOrigins` (matching `LiveWsConfig.AllowedOrigins`) |
+| Non-browser client (CLI, service, native app, or synthetic HTTP test) posting events or opening WebSockets without `Origin` or `Sec-Fetch-Site: same-origin` | send `Origin` (or `Sec-Fetch-Site: same-origin`), or opt in explicitly via `AllowNonBrowserCallers = true` on `LiveAppConfig` / `LiveWsConfig` |
+| Observing origin refusals | wire `OnOriginRejected` on `LiveAppConfig` / `LiveWsConfig` (every refusal also logs a warning via `ILoggerFactory`, falling back to stderr) |
+
 ### What rides this slot — Phase 3270 (`Fuaran.UI.ServerDriven` and `Fuaran.UI.Program` take `ClientEffect` from `Fuaran.ClientEffects` 0.2.0, `D112`)
 
 **Class: BREAKING (`surface-guard.ps1`: `Fuaran.UI.ServerDriven` — 36 removed/renamed/retyped, 4 added-but-breaking, 5 additive; `Fuaran.UI.Program` — 23 removed/renamed/retyped, 3 added-but-breaking, 20 additive; `Fuaran.UI.Program.Server` — 18 removed/renamed/retyped, 18 additive; rides the standing untagged `0.127.0` breaking draft slot).** Wire bytes across all eight client-effect arms and all `FrameWire` JSON/SSE payloads are byte-for-byte unchanged.
