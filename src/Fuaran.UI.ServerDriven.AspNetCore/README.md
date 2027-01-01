@@ -77,48 +77,68 @@ as a static asset and point it at the two endpoints:
         data-fuaran-live-send="/live/event"></script>
 ```
 
-## A connection the host supplies (Phase 3119)
+## A connection the host supplies (Phase 3119, extended Phase 3190)
 
 A host that runs its own loop, rather than a `LiveSession`, maps the same two
 endpoints with `mapFuaranLiveHosted`, which takes the same `LiveAppConfig` and a
-`LiveHostConnectionFactory` in place of the session factory:
+`LiveHostConnectionFactory` in place of the session factory — or with
+`mapFuaranLiveHostedWithRefusal`, which takes a `LiveHostConnectionOpener`
+(`LiveConnectionRequest -> Async<Result<LiveHostConnection, LiveOpenRefusal>>`)
+when the host may decline to open a connection:
 
 ```fsharp
 open Fuaran.UI.ServerDriven
 
-let connect: LiveHostConnectionFactory =
+let connect: LiveHostConnectionOpener =
     fun request ->   // Principal, Key, Channel, LastSeq, Lifetime
         async {
-            let loop = myLoop.Open(request.Key, request.Channel, request.LastSeq)
-            return
-                { Handle =
-                    fun ev ->
-                        if loop.TryEnqueue ev then LiveAdmission.Accepted
-                        else LiveAdmission.Refused
-                  Reattach = fun lastSeq attach -> loop.Reattach(lastSeq, attach) }
+            match myLoop.TryOpen(request.Principal, request.Key, request.Channel, request.LastSeq) with
+            | Error refusal -> return Error refusal // Unauthenticated | Forbidden | NotFound | Busy
+            | Ok loop ->
+                return
+                    Ok
+                        { Handle =
+                            fun ev ->
+                                if loop.TryEnqueue ev then LiveAdmission.Accepted
+                                else LiveAdmission.Refused
+                          Reattach = fun lastSeq attach -> loop.Reattach(lastSeq, attach) }
         }
 
-mapFuaranLiveHosted app (defaultConfig makeSession) connect |> ignore
+mapFuaranLiveHostedWithRefusal app (defaultAsyncConfig ()) connect |> ignore
 ```
 
-Every check above still runs before the host's code: the token is verified
-against the principal (**401**), the body cap (**413**) and the guarded parse
-(**400**) are applied, and an event reaches only the connection its token and
-tab name. `mapFuaranLive` and `mapFuaranLiveAsync` are this same entry with the
-built-in `LiveConnection` as the supplied handler, so there is one body, not
-two.
+Every check above still runs before the host's code: the origin check (**403**),
+the connection limits (**429**), the token verified against the principal
+(**401**), the body cap (**413**) and the guarded parse (**400**) are applied,
+and an event reaches only the connection its token and tab name. `mapFuaranLive`,
+`mapFuaranLiveAsync` and `mapFuaranLiveHosted` share the same endpoint body.
 
-- **Refusal.** A `Handle` answering `Refused` (its queue is full) is told to the
-  client as **429 Too Many Requests**; the stream stays open and the connection
-  registered.
+- **Open refusal (Phase 3190).** Returning `Error refusal` from
+  `LiveHostConnectionOpener` answers **401** (`Unauthenticated`), **403**
+  (`Forbidden`), **404** (`NotFound`) or **503** (`Busy`) before stream headers
+  or a cookie are written, with an empty body, nothing registered, and the
+  limiter slot released. An unhandled throw from either factory is logged at
+  `Error` via `ILoggerFactory` (stderr fallback) and answered **500** with no
+  cookie, empty body and nothing registered.
+- **Per-event refusal.** A `Handle` answering `Refused` (its queue is full) is
+  told to the client as **429 Too Many Requests**; the stream stays open and the
+  connection registered.
+- **Host-initiated close (Phase 3190).** Calling `request.Channel.Close()`
+  removes the connection from the registry immediately (not after
+  `ReconnectGrace`) and ends the stream. A subsequent event whose token verifies
+  for an unregistered connection answers **410 Gone** (a forged, missing or
+  cross-principal token stays **401**). When the client reconnects with its
+  cookie and `Last-Event-ID`, the transport opens a fresh connection through the
+  host factory so a full page arrives.
 - **Re-attach.** A reconnect inside the grace calls `Reattach` with the
   client's `Last-Event-ID`. The host calls `attach` exactly once, under its own
   serialisation, then pushes on `request.Channel` what the client missed.
 - **A factory that never answers** ends with its request; the config's session
-  factory is not used by this entry.
+  factory is not used by these entries.
 
 What the host's handler then does with an event is its own: none of the
-driver's guarantees apply to a hosted connection.
+driver's guarantees apply to a hosted connection. See `docs/DECISIONS.md` D76
+and D115.
 
 ## Why SSE+POST is the default
 

@@ -597,6 +597,35 @@ type LiveHostConnection =
 /// may await; a factory that never answers ends with its request.
 type LiveHostConnectionFactory = LiveConnectionRequest -> Async<LiveHostConnection>
 
+/// Phase 3190 — why a host declined to open a connection. The set is closed:
+/// a transport maps each case to its HTTP status and writes nothing else to
+/// the response, so the refusal reveals only its class.
+[<RequireQualifiedAccess>]
+type LiveOpenRefusal =
+    /// The caller is not known (HTTP 401 Unauthorized).
+    | Unauthenticated
+    /// The caller is not allowed (HTTP 403 Forbidden).
+    | Forbidden
+    /// The thing asked for does not exist (HTTP 404 Not Found).
+    | NotFound
+    /// The host is busy or at capacity (HTTP 503 Service Unavailable).
+    | Busy
+
+[<RequireQualifiedAccess>]
+module LiveOpenRefusal =
+    /// The HTTP status code this refusal maps to on both live transports.
+    let statusCode (refusal: LiveOpenRefusal) : int =
+        match refusal with
+        | LiveOpenRefusal.Unauthenticated -> 401
+        | LiveOpenRefusal.Forbidden -> 403
+        | LiveOpenRefusal.NotFound -> 404
+        | LiveOpenRefusal.Busy -> 503
+
+/// Phase 3190 — a host connection factory that may decline to open a
+/// connection with one of the closed `LiveOpenRefusal` reasons instead of
+/// throwing. Additive beside `LiveHostConnectionFactory`.
+type LiveHostConnectionOpener = LiveConnectionRequest -> Async<Result<LiveHostConnection, LiveOpenRefusal>>
+
 [<RequireQualifiedAccess>]
 module LiveHostConnection =
     /// The built-in connection as a host-supplied one: every event is stepped
@@ -618,4 +647,14 @@ module LiveHostConnection =
         (request: LiveConnectionRequest)
         : System.Threading.Tasks.Task<LiveHostConnection option> =
         startUnlessAborted aborted (fun () -> factory request)
+
+    /// Phase 3190 — start a refusing `opener` for `request` and await it
+    /// without holding the caller past `aborted`: `None` when `aborted` fires
+    /// first. A factory that throws faults the returned task.
+    let tryStart
+        (aborted: CancellationToken)
+        (opener: LiveHostConnectionOpener)
+        (request: LiveConnectionRequest)
+        : System.Threading.Tasks.Task<Result<LiveHostConnection, LiveOpenRefusal> option> =
+        startUnlessAborted aborted (fun () -> opener request)
 #endif

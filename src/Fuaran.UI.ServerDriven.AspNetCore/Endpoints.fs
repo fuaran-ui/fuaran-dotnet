@@ -317,12 +317,45 @@ let private drain
     }
     :> Task
 
-/// Phase 3119 — how the stream handler opens the connection for a request
-/// whose checks passed: the connection (host-supplied, or the built-in one over
-/// a session) and what `ILiveConnection.Resync` does for it; `None` when the
-/// client went away before the connection existed. Called before anything is
-/// written to the response.
-type private Opener = HttpContext -> LiveConnectionRequest -> Task<(LiveHostConnection * (int -> unit)) option>
+/// Phase 3119 / 3190 — the result of opening a connection for a request whose
+/// transport checks passed. Called before anything is written to the response.
+type private OpenOutcome =
+    | Aborted
+    | Refused of LiveOpenRefusal
+    | Faulted
+    | Opened of LiveHostConnection * (int -> unit)
+
+type private Opener = HttpContext -> LiveConnectionRequest -> Task<OpenOutcome>
+
+/// Phase 3190 — log an unhandled factory throw via `ILoggerFactory`, falling
+/// back to stderr when no logger factory is registered.
+let private logOpenFault (ctx: HttpContext) (connId: string) (ex: exn) =
+    let loggerFactory =
+        match box ctx.RequestServices with
+        | :? IServiceProvider as sp ->
+            match sp.GetService typeof<ILoggerFactory> with
+            | :? ILoggerFactory as lf -> Some lf
+            | _ -> None
+        | _ -> None
+
+    match loggerFactory with
+    | Some lf ->
+        let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
+        logger.LogError(ex, "Fuaran live connection factory failed on conn {ConnId}", connId)
+    | None -> eprintfn "[Fuaran] live connection factory failed on conn %s: %s" connId ex.Message
+
+/// Run `opener`, turning an unhandled non-cancellation throw into `Faulted`
+/// (logged at `Error`) while preserving request-abort cancellation as `Aborted`.
+let private runOpener (opener: Opener) (ctx: HttpContext) (request: LiveConnectionRequest) : Task<OpenOutcome> =
+    task {
+        try
+            return! opener ctx request
+        with
+        | :? OperationCanceledException when ctx.RequestAborted.IsCancellationRequested -> return Aborted
+        | ex ->
+            logOpenFault ctx request.Key ex
+            return Faulted
+    }
 
 /// The built-in connection over a freshly opened session (and its effect
 /// outbox, when the session's update returns awaited effects).
@@ -409,19 +442,29 @@ let private sessionOpener
     fun ctx request ->
         task {
             match! openSession ctx.RequestAborted with
-            | None -> return None
-            | Some(made, outbox) -> return Some(connectSession config ctx request made outbox)
+            | None -> return Aborted
+            | Some(made, outbox) -> return Opened(connectSession config ctx request made outbox)
+        }
+
+/// Phase 3190 — the opener of `mapFuaranLiveHostedWithRefusal`: await the
+/// host's refusing factory. A resync replays through the host's own re-attach,
+/// on the stream attached.
+let private hostOpenerWithRefusal (connect: LiveHostConnectionOpener) : Opener =
+    fun ctx request ->
+        task {
+            match! LiveHostConnection.tryStart ctx.RequestAborted connect request with
+            | None -> return Aborted
+            | Some(Error refusal) -> return Refused refusal
+            | Some(Ok conn) -> return Opened(conn, (fun lastSeq -> conn.Reattach lastSeq ignore))
         }
 
 /// Phase 3119 — the opener of `mapFuaranLiveHosted`: await the host's factory.
-/// A resync replays through the host's own re-attach, on the stream attached.
 let private hostOpener (connect: LiveHostConnectionFactory) : Opener =
-    fun ctx request ->
-        task {
-            match! LiveHostConnection.start ctx.RequestAborted connect request with
-            | None -> return None
-            | Some conn -> return Some(conn, (fun lastSeq -> conn.Reattach lastSeq ignore))
-        }
+    hostOpenerWithRefusal (fun req ->
+        async {
+            let! conn = connect req
+            return Ok conn
+        })
 
 /// One live SSE stream over a freshly opened connection: bind the cookie,
 /// register the connection with this stream attached, and drain.
@@ -433,7 +476,7 @@ let private serveStream
     (request: LiveConnectionRequest)
     (boundTo: string)
     (relay: RelayChannel<SseChannel>)
-    (evict: unit -> unit)
+    (registerHandle: ILiveConnection -> obj -> unit)
     (releaseSlot: unit -> unit)
     (conn: LiveHostConnection, resync: int -> unit)
     : Task =
@@ -454,7 +497,7 @@ let private serveStream
     // one, which ends this stream rather than sharing it.
     let channel = relay.Current
     let stream = obj ()
-    registry.AddAttached(request.Key, toReattachableHandle conn resync relay, stream, evict)
+    registerHandle (toReattachableHandle conn resync relay) stream
     drain config ctx registry activity request.Key stream channel releaseSlot
 
 /// Re-attach `stream` to `conn` and hand back the queue it drains; if
@@ -521,29 +564,92 @@ let private openFresh
         | Some _, Some id -> id
         | _ -> Guid.NewGuid().ToString("N")
 
+    let key = LiveReconnect.connectionKey boundTo tab
     let queueCapacity = max 1 config.Limits.OutboundQueueCapacity
     let relay = RelayChannel(fun () -> SseChannel(capacity = queueCapacity))
     let lifetime = new CancellationTokenSource()
+    let mutable evicted = 0
+    let mutable hostClosed = 0
+    let mutable registeredHandle: ILiveConnection option = None
 
     let evict () =
-        (relay :> IFuaranLiveChannel).Close()
-        lifetime.Cancel()
+        if Interlocked.Exchange(&evicted, 1) = 0 then
+            (relay :> IFuaranLiveChannel).Close()
+            lifetime.Cancel()
+
+    let isHostClosed () = Volatile.Read(&hostClosed) <> 0
+
+    let registerHandle (handle: ILiveConnection) (stream: obj) =
+        if not (isHostClosed ()) then
+            Volatile.Write(&registeredHandle, Some handle)
+            registry.AddAttached(key, handle, stream, evict)
+
+            if isHostClosed () then
+                match registry.TryGet key with
+                | Some current when obj.ReferenceEquals(current, handle) -> registry.Remove key
+                | _ -> ()
+
+                evict ()
+
+    // Phase 3190 — `relay` stays internal to the endpoint; the channel handed
+    // to the host wraps it so a host-initiated `Close()` removes the connection
+    // from the registry immediately rather than holding it for `ReconnectGrace`.
+    let hostChannel =
+        { new IFuaranLiveChannel with
+            member _.Push frame =
+                (relay :> IFuaranLiveChannel).Push frame
+
+            member _.Receive handler =
+                (relay :> IFuaranLiveChannel).Receive handler
+
+            member _.Close() =
+                if Interlocked.Exchange(&hostClosed, 1) = 0 then
+                    if Volatile.Read(&evicted) = 0 then
+                        match Volatile.Read(&registeredHandle) with
+                        | Some h ->
+                            match registry.TryGet key with
+                            | Some current when obj.ReferenceEquals(current, h) -> registry.Remove key
+                            | _ -> ()
+                        | None -> ()
+
+                    evict () }
 
     let request =
         { Principal = principal
-          Key = LiveReconnect.connectionKey boundTo tab
-          Channel = relay
+          Key = key
+          Channel = hostChannel
           LastSeq = lastSeq
           Lifetime = lifetime.Token }
 
     task {
         try
-            // Phase 2170 — the connection is opened FIRST, before anything is
-            // written to the response, so a factory that never answers leaves a
-            // request that ends with its client rather than a half-open stream.
-            match! opener ctx request with
-            | None -> evict () // the client went away before its connection existed
-            | Some opened -> do! serveStream config registry activity ctx request boundTo relay evict releaseSlot opened
+            // Phase 2170 / 3190 — the connection is opened FIRST, before
+            // anything is written to the response, so a factory that never
+            // answers, declines with a `LiveOpenRefusal`, or throws leaves no
+            // half-open stream, no cookie, and nothing registered.
+            match! runOpener opener ctx request with
+            | Aborted -> evict () // the client went away before its connection existed
+            | Refused refusal ->
+                evict ()
+                ctx.Response.StatusCode <- LiveOpenRefusal.statusCode refusal
+            | Faulted ->
+                evict ()
+
+                if not ctx.Response.HasStarted then
+                    ctx.Response.StatusCode <- 500
+            | Opened(conn, resync) ->
+                do!
+                    serveStream
+                        config
+                        registry
+                        activity
+                        ctx
+                        request
+                        boundTo
+                        relay
+                        registerHandle
+                        releaseSlot
+                        (conn, resync)
         finally
             releaseSlot ()
     }
@@ -756,22 +862,20 @@ let private eventHandler
                         match Inbound.tryParseLiveEvent connId body with
                         | None -> ctx.Response.StatusCode <- 400 // Bad Request — malformed body
                         | Some ev ->
-                            let admitted =
+                            // Phase 3119 / 3190 — route to the registered connection
+                            // (`204` accepted, `429` refused); a verified token whose
+                            // connection is no longer registered is answered `410 Gone`.
+                            ctx.Response.StatusCode <-
                                 match registry.TryGet connId with
                                 | Some conn ->
                                     match activity.TryGetValue connId with
                                     | true, entry -> entry.Touch()
                                     | false, _ -> ()
 
-                                    admit conn ev
-                                | None -> LiveAdmission.Accepted // no live connection for this id — drop (default-deny)
-
-                            // Phase 3119 — a connection that refuses the event (its queue
-                            // is full) is told to the client as 429, so it can back off.
-                            ctx.Response.StatusCode <-
-                                match admitted with
-                                | LiveAdmission.Accepted -> 204
-                                | LiveAdmission.Refused -> 429 // Too Many Requests
+                                    match admit conn ev with
+                                    | LiveAdmission.Accepted -> 204
+                                    | LiveAdmission.Refused -> 429 // Too Many Requests
+                                | None -> 410 // Gone — verified token, but connection is not registered
         }
         :> Task
 
@@ -828,3 +932,16 @@ let mapFuaranLiveHosted
     (connect: LiveHostConnectionFactory)
     : ConnectionRegistry =
     mapWith app config (hostOpener connect)
+
+/// Phase 3190 — `mapFuaranLiveHosted` for a host that may decline to open a
+/// connection with one of the closed `LiveOpenRefusal` reasons instead of
+/// throwing. On refusal the transport answers `401`, `403`, `404` or `503`
+/// before writing stream headers or setting a cookie, writes an empty body,
+/// releases the limiter slot, and registers nothing. Additive beside
+/// `mapFuaranLiveHosted`.
+let mapFuaranLiveHostedWithRefusal
+    (app: IEndpointRouteBuilder)
+    (config: LiveAppConfig<'Model, 'Msg>)
+    (connect: LiveHostConnectionOpener)
+    : ConnectionRegistry =
+    mapWith app config (hostOpenerWithRefusal connect)

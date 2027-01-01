@@ -156,15 +156,26 @@ let LastSeqQueryParameter = "lastSeq"
 [<Literal>]
 let TabQueryParameter = LiveReconnect.TabQueryParameter
 
+/// Phase 3190 — the RFC 6455 private-use close status code (`4410`) the
+/// WebSocket transport sends when the host ended the connection by closing its
+/// channel (distinct from `1013` Try Again Later, which keeps the connection
+/// registered for reconnect).
+[<Literal>]
+let GoneCloseStatusCode = 4410
+
 /// Phase 2819 — a WebSocket connection as the registry holds it: what a socket
 /// that re-attaches needs from the connection. Opaque to a host.
 [<Sealed>]
-type WsConnection internal (handle: LiveEvent -> LiveAdmission, reattach: int -> WsChannel) =
+type WsConnection internal (handle: LiveEvent -> LiveAdmission, reattach: int -> WsChannel, isHostClosed: unit -> bool)
+    =
     /// Hand an inbound event to the connection; whether it took it.
     member internal _.Handle(ev: LiveEvent) = handle ev
     /// Point the connection at a fresh queue and catch the client up from its
     /// last-applied sequence; that queue, for the new socket to drain.
     member internal _.Reattach(lastSeq: int) = reattach lastSeq
+    /// Phase 3190 — true once the host ended this connection by closing its
+    /// channel (`request.Channel.Close()`).
+    member internal _.IsHostClosed() = isHostClosed ()
 
 /// The tab id the request names on the query, checked by the core's
 /// `LiveReconnect.parseTab` (the SSE backend's rule): `Error ()` is refused 400.
@@ -335,13 +346,19 @@ let private closeOutput
 /// again later", which `WebSocketCloseStatus` does not name.
 let private TryAgainLater: WebSocketCloseStatus = enum 1013
 
+/// Phase 3190 — the close status sent when the host ended the connection by
+/// closing its channel: `4410` (RFC 6455 private-use gone code, distinct from
+/// `1013` Try Again Later).
+let private Gone: WebSocketCloseStatus = enum GoneCloseStatusCode
+
 /// Run one accepted socket until it ends: the send pump drains `queue`, the
 /// receive loop routes each inbound event to `handle`, under the `connId` the
 /// verified token bound to this principal (Phase 787). Both loops run on a token
 /// linked to the request's, so whichever ends first can end the other (Phase
 /// 1928): cancelling a pending `ReceiveAsync` / `SendAsync` aborts the socket,
 /// so neither loop can be left waiting on a peer that will never answer. An
-/// event `handle` refuses (Phase 3119) closes the socket with `1013`.
+/// event `handle` refuses (Phase 3119) closes the socket with `1013`; a
+/// host-initiated channel close (Phase 3190) closes the socket with `4410`.
 let private pump
     (config: LiveWsConfig<'Model, 'Msg>)
     (ctx: HttpContext)
@@ -349,6 +366,7 @@ let private pump
     (connId: string)
     (queue: WsChannel)
     (handle: LiveEvent -> LiveAdmission)
+    (isHostClosed: unit -> bool)
     : Task =
     task {
         use lifetime = CancellationTokenSource.CreateLinkedTokenSource ctx.RequestAborted
@@ -400,6 +418,12 @@ let private pump
                                 | false, _ -> pending <- false
                         else
                             pumping <- false // queue completed — end the pump
+
+                    // Phase 3190 — when the queue completed because the host
+                    // closed `request.Channel`, tell the client the connection
+                    // is gone (`4410`, distinct from `1013` Try Again Later).
+                    if not token.IsCancellationRequested && isHostClosed () then
+                        do! closeOutput ws Gone "the host ended the connection" token
                 with
                 | :? OperationCanceledException -> ()
                 // A send to a peer that dropped fails here; it ends the pump as a
@@ -575,18 +599,52 @@ let private serveReattached
         try
             let! ws = acceptWebSocket config ctx
             let queue = conn.Reattach lastSeq
-            do! pump config ctx ws key queue conn.Handle
+            do! pump config ctx ws key queue conn.Handle conn.IsHostClosed
         finally
             registry.Detach(key, stream)
             releaseSlot ()
     }
     :> Task
 
-/// Phase 3119 — how the upgrade handler opens the connection for a request
-/// whose checks passed (host-supplied, or the built-in one over a session);
-/// `None` when the client went away before it existed. Called BEFORE the
-/// socket is accepted.
-type private Opener = HttpContext -> LiveConnectionRequest -> Task<LiveHostConnection option>
+/// Phase 3119 / 3190 — the result of opening a connection for a request whose
+/// transport checks passed. Called BEFORE the socket is accepted.
+type private OpenOutcome =
+    | Aborted
+    | Refused of LiveOpenRefusal
+    | Faulted
+    | Opened of LiveHostConnection
+
+type private Opener = HttpContext -> LiveConnectionRequest -> Task<OpenOutcome>
+
+/// Phase 3190 — log an unhandled factory throw via `ILoggerFactory`, falling
+/// back to stderr when no logger factory is registered.
+let private logOpenFault (ctx: HttpContext) (connId: string) (ex: exn) =
+    let loggerFactory =
+        match box ctx.RequestServices with
+        | :? IServiceProvider as sp ->
+            match sp.GetService typeof<ILoggerFactory> with
+            | :? ILoggerFactory as lf -> Some lf
+            | _ -> None
+        | _ -> None
+
+    match loggerFactory with
+    | Some lf ->
+        let logger = lf.CreateLogger "Fuaran.UI.ServerDriven"
+        logger.LogError(ex, "Fuaran live WebSocket connection factory failed on conn {ConnId}", connId)
+    | None -> eprintfn "[Fuaran] live WebSocket connection factory failed on conn %s: %s" connId ex.Message
+
+/// Run `opener`, turning an unhandled non-cancellation throw into `Faulted`
+/// (logged at `Error`) while preserving request-abort cancellation as `Aborted`.
+let private runOpener (opener: Opener) (ctx: HttpContext) (request: LiveConnectionRequest) : Task<OpenOutcome> =
+    task {
+        try
+            return! opener ctx request
+        with
+        | :? OperationCanceledException when ctx.RequestAborted.IsCancellationRequested -> return Aborted
+        | ex ->
+            logOpenFault ctx request.Key ex
+            return Faulted
+    }
 
 /// The built-in connection over a freshly opened session (and its effect
 /// outbox, when the session's update returns awaited effects).
@@ -623,14 +681,29 @@ let private sessionOpener
     fun ctx request ->
         task {
             match! openSession ctx.RequestAborted with
-            | None -> return None
-            | Some(session, outbox) -> return Some(connectSession request session outbox)
+            | None -> return Aborted
+            | Some(session, outbox) -> return Opened(connectSession request session outbox)
+        }
+
+/// Phase 3190 — the opener of `mapFuaranLiveWebSocketHostedWithRefusal`: await
+/// the host's refusing factory.
+let private hostOpenerWithRefusal (connect: LiveHostConnectionOpener) : Opener =
+    fun ctx request ->
+        task {
+            match! LiveHostConnection.tryStart ctx.RequestAborted connect request with
+            | None -> return Aborted
+            | Some(Error refusal) -> return Refused refusal
+            | Some(Ok conn) -> return Opened conn
         }
 
 /// Phase 3119 — the opener of `mapFuaranLiveWebSocketHosted`: await the
 /// host's factory.
 let private hostOpener (connect: LiveHostConnectionFactory) : Opener =
-    fun ctx request -> LiveHostConnection.start ctx.RequestAborted connect request
+    hostOpenerWithRefusal (fun req ->
+        async {
+            let! conn = connect req
+            return Ok conn
+        })
 
 /// A socket over a freshly opened connection: the first visit, or a reconnect
 /// that could not re-attach. The connection is built over a relay a reconnect
@@ -647,10 +720,11 @@ let private serveFresh
     (registry: LiveConnectionRegistry<WsConnection>)
     (ctx: HttpContext)
     (request: LiveConnectionRequest)
-    (tab: string option)
     (stream: obj)
     (relay: RelayChannel<WsChannel>)
     (evict: unit -> unit)
+    (isHostClosed: unit -> bool)
+    (registerHandle: WsConnection -> bool)
     (conn: LiveHostConnection)
     : Task =
     task {
@@ -659,20 +733,16 @@ let private serveFresh
         // registered: a reconnect that re-attaches later swaps in its own queue
         // and closes this one, which ends this socket rather than sharing it.
         let queue = relay.Current
-        let handle = WsConnection(conn.Handle, (fun last -> relay.Reattach(conn, last)))
+
+        let handle =
+            WsConnection(conn.Handle, (fun last -> relay.Reattach(conn, last)), isHostClosed)
+
         let mutable registered = false
 
         try
             let! ws = acceptWebSocket config ctx
-
-            registered <-
-                match tab with
-                | Some _ ->
-                    registry.AddAttached(key, handle, stream, evict)
-                    true
-                | None -> registry.TryAddAttached(key, handle, stream, evict)
-
-            do! pump config ctx ws key queue conn.Handle
+            registered <- registerHandle handle
+            do! pump config ctx ws key queue conn.Handle isHostClosed
         finally
             if registered then
                 registry.Detach(key, stream)
@@ -682,10 +752,10 @@ let private serveFresh
     :> Task
 
 /// A socket that opens a connection: the first visit, or a reconnect that could
-/// not re-attach. Phase 2170 — the connection is opened (`opener`, which may
-/// await) BEFORE the socket is accepted: a factory that never answers then
-/// holds an un-upgraded request that ends with its client, never an accepted
-/// socket with no connection behind it.
+/// not re-attach. Phase 2170 / 3190 — the connection is opened (`opener`, which
+/// may await) BEFORE the socket is accepted: a factory that never answers,
+/// declines with a `LiveOpenRefusal`, or throws holds an un-upgraded request
+/// that ends cleanly with no accepted socket, no cookie, and nothing registered.
 let private openFresh
     (config: LiveWsConfig<'Model, 'Msg>)
     (opener: Opener)
@@ -701,23 +771,87 @@ let private openFresh
     let queueCapacity = max 1 config.Limits.OutboundQueueCapacity
     let relay = RelayChannel(fun () -> WsChannel(capacity = queueCapacity))
     let lifetime = new CancellationTokenSource()
+    let mutable evicted = 0
+    let mutable hostClosed = 0
+    let mutable registeredHandle: WsConnection option = None
 
     let evict () =
-        (relay :> IFuaranLiveChannel).Close()
-        lifetime.Cancel()
+        if Interlocked.Exchange(&evicted, 1) = 0 then
+            (relay :> IFuaranLiveChannel).Close()
+            lifetime.Cancel()
+
+    let isHostClosed () = Volatile.Read(&hostClosed) <> 0
+
+    let registerHandle (handle: WsConnection) : bool =
+        if isHostClosed () then
+            false
+        else
+            Volatile.Write(&registeredHandle, Some handle)
+
+            let registered =
+                match tab with
+                | Some _ ->
+                    registry.AddAttached(key, handle, stream, evict)
+                    true
+                | None -> registry.TryAddAttached(key, handle, stream, evict)
+
+            if not registered then
+                Volatile.Write(&registeredHandle, None)
+                false
+            elif isHostClosed () then
+                match registry.TryGet key with
+                | Some current when obj.ReferenceEquals(current, handle) -> registry.Remove key
+                | _ -> ()
+
+                evict ()
+                false
+            else
+                true
+
+    // Phase 3190 — `relay` stays internal to the endpoint; the channel handed
+    // to the host wraps it so a host-initiated `Close()` removes the connection
+    // from the registry immediately rather than holding it for `ReconnectGrace`.
+    let hostChannel =
+        { new IFuaranLiveChannel with
+            member _.Push frame =
+                (relay :> IFuaranLiveChannel).Push frame
+
+            member _.Receive handler =
+                (relay :> IFuaranLiveChannel).Receive handler
+
+            member _.Close() =
+                if Interlocked.Exchange(&hostClosed, 1) = 0 then
+                    if Volatile.Read(&evicted) = 0 then
+                        match Volatile.Read(&registeredHandle) with
+                        | Some h ->
+                            match registry.TryGet key with
+                            | Some current when obj.ReferenceEquals(current, h) -> registry.Remove key
+                            | _ -> ()
+                        | None -> ()
+
+                    evict () }
 
     let request =
         { Principal = principal
           Key = key
-          Channel = relay
+          Channel = hostChannel
           LastSeq = lastSeq
           Lifetime = lifetime.Token }
 
     task {
         try
-            match! opener ctx request with
-            | None -> evict () // the client went away before its connection existed
-            | Some conn -> do! serveFresh config registry ctx request tab stream relay evict conn
+            match! runOpener opener ctx request with
+            | Aborted -> evict () // the client went away before its connection existed
+            | Refused refusal ->
+                evict ()
+                ctx.Response.StatusCode <- LiveOpenRefusal.statusCode refusal
+            | Faulted ->
+                evict ()
+
+                if not ctx.Response.HasStarted then
+                    ctx.Response.StatusCode <- 500
+            | Opened conn ->
+                do! serveFresh config registry ctx request stream relay evict isHostClosed registerHandle conn
         finally
             releaseSlot ()
     }
@@ -828,3 +962,16 @@ let mapFuaranLiveWebSocketHosted
     (connect: LiveHostConnectionFactory)
     : LiveConnectionRegistry<WsConnection> =
     mapWith app config (hostOpener connect)
+
+/// Phase 3190 — `mapFuaranLiveWebSocketHosted` for a host that may decline to
+/// open a connection with one of the closed `LiveOpenRefusal` reasons instead
+/// of throwing. On refusal the transport refuses the upgrade pre-accept with
+/// `401`, `403`, `404` or `503`, sets no cookie, writes an empty body, releases
+/// the limiter slot, and registers nothing. Additive beside
+/// `mapFuaranLiveWebSocketHosted`.
+let mapFuaranLiveWebSocketHostedWithRefusal
+    (app: IEndpointRouteBuilder)
+    (config: LiveWsConfig<'Model, 'Msg>)
+    (connect: LiveHostConnectionOpener)
+    : LiveConnectionRegistry<WsConnection> =
+    mapWith app config (hostOpenerWithRefusal connect)

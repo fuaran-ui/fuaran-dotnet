@@ -19,6 +19,7 @@ open Expecto
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Http.Features
+open Microsoft.Extensions.Logging
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.WebSocket.Endpoints
@@ -113,6 +114,87 @@ let hostedWith (connect: LiveHostConnectionFactory) (maxMessageBytes: int64) : L
       Config = config
       SessionsMade = ref 0
       Models = ConcurrentQueue() }
+
+/// In-memory logger provider to pin that thrown factories are logged at Error.
+/// Shared with `TransportParityTests.fs`.
+type RecordingLoggerProvider() =
+    let gate = obj ()
+    let entries = ResizeArray<LogLevel * exn option * string>()
+
+    member _.Entries = lock gate (fun () -> List.ofSeq entries)
+
+    interface ILoggerProvider with
+        member _.CreateLogger(_category: string) =
+            { new ILogger with
+                member _.BeginScope<'TState when 'TState: not null>(_state: 'TState) : IDisposable =
+                    { new IDisposable with
+                        member _.Dispose() = () }
+
+                member _.IsEnabled(_level: LogLevel) = true
+
+                member _.Log<'TState>
+                    (
+                        level: LogLevel,
+                        _eventId: EventId,
+                        state: 'TState,
+                        ex: exn | null,
+                        formatter: Func<'TState, exn | null, string>
+                    ) =
+                    let message = formatter.Invoke(state, ex)
+                    lock gate (fun () -> entries.Add(level, Option.ofObj ex, message)) }
+
+        member _.Dispose() = ()
+
+let hostedWithRefusalAndConfig
+    (configure: LiveWsConfig<int, Msg> -> LiveWsConfig<int, Msg>)
+    (connect: LiveHostConnectionOpener)
+    : Live * RecordingLoggerProvider =
+    let config =
+        { defaultWsAsyncConfig<int, Msg> () with
+            ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+            MaxMessageBytes = 64L }
+        |> configure
+
+    let builder = WebApplication.CreateBuilder()
+    let loggerProvider = new RecordingLoggerProvider()
+    builder.Logging.ClearProviders() |> ignore
+    builder.Logging.AddProvider(loggerProvider) |> ignore
+    let app = builder.Build()
+    let registry = mapFuaranLiveWebSocketHostedWithRefusal app config connect
+
+    { App = app
+      Token = delegateAt app config.TokenPath
+      Socket = delegateAt app config.Path
+      Registry = registry
+      Config = config
+      SessionsMade = ref 0
+      Models = ConcurrentQueue() },
+    loggerProvider
+
+let hostedWithRefusal (connect: LiveHostConnectionOpener) : Live * RecordingLoggerProvider =
+    hostedWithRefusalAndConfig id connect
+
+let hostedWithLogger (connect: LiveHostConnectionFactory) : Live * RecordingLoggerProvider =
+    let config =
+        { defaultWsAsyncConfig<int, Msg> () with
+            ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+            MaxMessageBytes = 64L }
+
+    let builder = WebApplication.CreateBuilder()
+    let loggerProvider = new RecordingLoggerProvider()
+    builder.Logging.ClearProviders() |> ignore
+    builder.Logging.AddProvider(loggerProvider) |> ignore
+    let app = builder.Build()
+    let registry = mapFuaranLiveWebSocketHosted app config connect
+
+    { App = app
+      Token = delegateAt app config.TokenPath
+      Socket = delegateAt app config.Path
+      Registry = registry
+      Config = config
+      SessionsMade = ref 0
+      Models = ConcurrentQueue() },
+    loggerProvider
 
 let hosted (host: RecordingHost) = hostedWith host.Connect 64L
 
@@ -481,4 +563,266 @@ let tests =
                   s.Client.CloseStatus
                   (Nullable WebSocketCloseStatus.NormalClosure)
                   "idle socket closed cleanly"
+          }
+
+          testTask
+              "Phase 3190 — open refusal for each reason refuses upgrade pre-accept with status, no cookie, empty body, and releases limiter slot" {
+              for reason, expectedStatus in
+                  [ LiveOpenRefusal.Unauthenticated, 401
+                    LiveOpenRefusal.Forbidden, 403
+                    LiveOpenRefusal.NotFound, 404
+                    LiveOpenRefusal.Busy, 503 ] do
+                  let mutable calls = 0
+                  let mutable refuseNext = true
+
+                  let opener: LiveHostConnectionOpener =
+                      fun _ ->
+                          async {
+                              calls <- calls + 1
+
+                              if refuseNext then
+                                  return Error reason
+                              else
+                                  return
+                                      Ok
+                                          { Handle = fun _ -> LiveAdmission.Accepted
+                                            Reattach = fun _ attach -> attach () }
+                          }
+
+                  let l, _ =
+                      hostedWithRefusalAndConfig
+                          (fun c ->
+                              { c with
+                                  Limits =
+                                      { LiveLimits.defaults with
+                                          MaxConnections = 1
+                                          MaxConnectionsPerAddress = 1
+                                          MaxConnectionsPerPrincipal = 1 } })
+                          opener
+
+                  let! token = mint l "alice" None None
+                  let server, _ = socketPair ()
+                  let ctx = requestAs l "alice" (Some token) None None
+                  let upgrade = SocketUpgrade server
+                  ctx.Features.Set<IHttpWebSocketFeature> upgrade
+                  let! ended = within (l.Socket.Invoke ctx)
+                  Expect.isTrue ended $"refusal {reason} ends the upgrade request"
+                  Expect.equal ctx.Response.StatusCode expectedStatus $"refusal {reason} answers {expectedStatus}"
+                  Expect.isFalse upgrade.WasAccepted $"refusal {reason} refuses upgrade pre-accept"
+                  Expect.isFalse (ctx.Response.Headers.ContainsKey "Set-Cookie") $"refusal {reason} sets no cookie"
+                  Expect.isFalse ctx.Response.HasStarted $"refusal {reason} writes no response body"
+                  Expect.equal l.Registry.Count 0 $"refusal {reason} registers nothing"
+
+                  // Limiter slot was released: a subsequent non-refused upgrade succeeds under MaxConnections = 1.
+                  refuseNext <- false
+                  let! s = opened l "alice" token None None
+                  Expect.equal calls 2 $"second open after {reason} reaches the opener"
+                  Expect.equal l.Registry.Count 1 $"second open after {reason} registers cleanly"
+                  do! drop s
+          }
+
+          testTask
+              "Phase 3190 — a factory that throws answers 500 pre-accept, logs the error, sets no cookie, and registers nothing" {
+              let boom = InvalidOperationException "simulated WS host factory fault"
+
+              let lHosted, logsHosted = hostedWithLogger (fun _ -> async { return raise boom })
+
+              let! token1 = mint lHosted "alice" None None
+              let server1, _ = socketPair ()
+              let ctx1 = requestAs lHosted "alice" (Some token1) None None
+              let up1 = SocketUpgrade server1
+              ctx1.Features.Set<IHttpWebSocketFeature> up1
+              let! ended1 = within (lHosted.Socket.Invoke ctx1)
+              Expect.isTrue ended1 "throwing LiveHostConnectionFactory completes with 500"
+              Expect.equal ctx1.Response.StatusCode 500 "throwing LiveHostConnectionFactory answers 500"
+              Expect.isFalse up1.WasAccepted "socket not accepted on throw"
+              Expect.isFalse (ctx1.Response.Headers.ContainsKey "Set-Cookie") "no cookie on throw"
+              Expect.isFalse ctx1.Response.HasStarted "no body on throw"
+              Expect.equal lHosted.Registry.Count 0 "nothing registered on throw"
+
+              Expect.isTrue
+                  (logsHosted.Entries
+                   |> List.exists (fun (lvl, ex, _) -> lvl = LogLevel.Error && ex = Some(boom :> exn)))
+                  "error is logged via ILoggerFactory"
+
+              let lRefusal, logsRefusal = hostedWithRefusal (fun _ -> async { return raise boom })
+
+              let! token2 = mint lRefusal "alice" None None
+              let server2, _ = socketPair ()
+              let ctx2 = requestAs lRefusal "alice" (Some token2) None None
+              let up2 = SocketUpgrade server2
+              ctx2.Features.Set<IHttpWebSocketFeature> up2
+              let! ended2 = within (lRefusal.Socket.Invoke ctx2)
+              Expect.isTrue ended2 "throwing LiveHostConnectionOpener completes with 500"
+              Expect.equal ctx2.Response.StatusCode 500 "throwing LiveHostConnectionOpener answers 500"
+              Expect.isFalse up2.WasAccepted "socket not accepted on opener throw"
+              Expect.isFalse (ctx2.Response.Headers.ContainsKey "Set-Cookie") "no cookie on opener throw"
+              Expect.isFalse ctx2.Response.HasStarted "no body on opener throw"
+              Expect.equal lRefusal.Registry.Count 0 "nothing registered on opener throw"
+
+              Expect.isTrue
+                  (logsRefusal.Entries
+                   |> List.exists (fun (lvl, ex, _) -> lvl = LogLevel.Error && ex = Some(boom :> exn)))
+                  "opener throw is logged via ILoggerFactory"
+          }
+
+          testTask
+              "Phase 3190 — host channel Close deregisters immediately and closes the WebSocket with gone code 4410 (not 1013)" {
+              let host = RecordingHost()
+              let l = hosted host
+              Expect.equal l.Registry.ReconnectGrace LiveReconnect.DefaultGrace "default grace active"
+
+              let! token = mint l "alice" None (Some "t1")
+              let! s = opened l "alice" token (Some "t1") None
+              let req = List.exactlyOne host.Requests
+              Expect.equal l.Registry.Count 1 "connection registered while live"
+
+              // Host ends the connection via request.Channel.Close().
+              req.Channel.Close()
+              Expect.equal l.Registry.Count 0 "connection leaves registry immediately on host Close (not after grace)"
+              Expect.isTrue req.Lifetime.IsCancellationRequested "connection lifetime is cancelled on host Close"
+              do! closed s
+
+              Expect.equal
+                  s.Client.CloseStatus
+                  (Nullable(enum<WebSocketCloseStatus> GoneCloseStatusCode))
+                  "WebSocket closes with gone code 4410"
+
+              Expect.notEqual
+                  s.Client.CloseStatus
+                  (Nullable(enum<WebSocketCloseStatus> 1013))
+                  "gone close code is distinct from 1013 Try Again Later"
+
+              // Repeated Close is idempotent.
+              req.Channel.Close()
+              Expect.equal l.Registry.Count 0 "repeated host Close is a no-op"
+          }
+
+          testTask
+              "Phase 3190 — host channel Close on a re-attached socket also deregisters immediately and closes with 4410" {
+              let host = RecordingHost()
+              let l = hosted host
+              let! token = mint l "alice" None (Some "t1")
+              let! first = opened l "alice" token (Some "t1") None
+              let req = List.exactlyOne host.Requests
+              do! drop first
+              Expect.equal l.Registry.Count 1 "held during reconnect grace"
+
+              let! reattached = opened l "alice" token (Some "t1") (Some 1)
+              let! _, _ = next reattached
+              Expect.equal host.Reattaches.Length 1 "re-attached to existing connection"
+
+              req.Channel.Close()
+              Expect.equal l.Registry.Count 0 "re-attached connection leaves registry immediately on host Close"
+              do! closed reattached
+
+              Expect.equal
+                  reattached.Client.CloseStatus
+                  (Nullable(enum<WebSocketCloseStatus> GoneCloseStatusCode))
+                  "re-attached socket closes with gone code 4410"
+          }
+
+          testTask
+              "Phase 3190 — reconnect after host Close opens a fresh connection through the factory and delivers a full page" {
+              let gate = obj ()
+              let requests = ResizeArray<LiveConnectionRequest>()
+              let mutable reattachCalls = 0
+              let fullPageHtml = "<main id=\"root\">rebuilt ws page</main>"
+
+              let opener: LiveHostConnectionOpener =
+                  fun req ->
+                      async {
+                          let visit =
+                              lock gate (fun () ->
+                                  requests.Add req
+                                  requests.Count)
+
+                          let frame =
+                              if visit = 1 then
+                                  { Seq = 1
+                                    Patches =
+                                      [ DomPatch.ReplaceFragment("root", "<main id=\"root\">first ws visit</main>") ]
+                                    Effects = [] }
+                              else
+                                  { Seq = 1
+                                    Patches = [ DomPatch.ReplaceFragment("root", fullPageHtml) ]
+                                    Effects = [] }
+
+                          req.Channel.Push frame
+
+                          return
+                              Ok
+                                  { Handle = fun _ -> LiveAdmission.Accepted
+                                    Reattach =
+                                      fun _ attach ->
+                                          reattachCalls <- reattachCalls + 1
+                                          attach () }
+                      }
+
+              let l, _ = hostedWithRefusal opener
+              let! token = mint l "alice" None (Some "t1")
+              let! s1 = opened l "alice" token (Some "t1") None
+              let! seq1, body1 = next s1
+              Expect.equal seq1 1 "first visit delivers seq 1"
+              Expect.stringContains body1 "first ws visit" "first visit frame received"
+
+              let firstReq = lock gate (fun () -> requests[0])
+              firstReq.Channel.Close()
+              Expect.equal l.Registry.Count 0 "registry empty immediately after host Close"
+              do! closed s1
+
+              Expect.equal
+                  s1.Client.CloseStatus
+                  (Nullable(enum<WebSocketCloseStatus> GoneCloseStatusCode))
+                  "first socket closed with 4410"
+
+              // Client reconnects with ?lastSeq=1 carrying its existing cookie.
+              let! s2 = opened l "alice" token (Some "t1") (Some 1)
+              let! seq2, body2 = next s2
+              Expect.equal seq2 1 "fresh connection delivers seq 1"
+              Expect.stringContains body2 "\"ReplaceFragment\"" "full page arrives as a ReplaceFragment patch"
+              Expect.stringContains body2 "rebuilt ws page" "full page HTML arrives on reconnected socket"
+
+              let allReqs = lock gate (fun () -> List.ofSeq requests)
+              Expect.equal allReqs.Length 2 "factory called a second time for fresh connection"
+              Expect.equal allReqs[1].LastSeq (Some 1) "second open receives the client's reported lastSeq"
+              Expect.equal reattachCalls 0 "ended connection was not re-attached"
+              Expect.equal l.Registry.Count 1 "new connection is registered"
+
+              do! drop s2
+          }
+
+          testTask
+              "Phase 3190 — a host using mapFuaranLiveWebSocketHosted without open refusal or Close behaves identically byte for byte on the wire" {
+              let host = RecordingHost()
+              let l = hosted host
+              let! token = mint l "alice" None None
+              let! s = opened l "alice" token None None
+              let req = List.exactlyOne host.Requests
+
+              let frame =
+                  { Seq = 1
+                    Patches = [ DomPatch.SetText("counter", "42") ]
+                    Effects = [] }
+
+              let expectedWire = FrameWire.encodeJson frame
+              req.Channel.Push frame
+              let! seq1, actualWire = next s
+              Expect.equal seq1 1 "sequence 1"
+
+              Expect.equal
+                  actualWire
+                  expectedWire
+                  "WS frame wire bytes are byte-for-byte identical to FrameWire.encodeJson"
+
+              host.Refuse <- true
+              do! click s
+              do! closed s
+
+              Expect.equal
+                  s.Client.CloseStatus
+                  (Nullable(enum<WebSocketCloseStatus> 1013))
+                  "LiveAdmission.Refused stays 1013"
+
+              Expect.equal l.Registry.Count 1 "connection stays registered for grace on 1013"
           } ]

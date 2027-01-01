@@ -17,6 +17,7 @@ open System.Threading.Tasks
 open Expecto
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
+open Microsoft.Extensions.Logging
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.UI.ServerDriven.AspNetCore
@@ -89,6 +90,82 @@ let private hostedWith (connect: LiveHostConnectionFactory) : Live =
       Event = delegateAt app config.EventPath
       Registry = registry
       Config = config }
+
+/// In-memory logger provider to pin that thrown factories are logged at Error.
+type private RecordingLoggerProvider() =
+    let gate = obj ()
+    let entries = ResizeArray<LogLevel * exn option * string>()
+
+    member _.Entries = lock gate (fun () -> List.ofSeq entries)
+
+    interface ILoggerProvider with
+        member _.CreateLogger(_category: string) =
+            { new ILogger with
+                member _.BeginScope<'TState when 'TState: not null>(_state: 'TState) : IDisposable =
+                    { new IDisposable with
+                        member _.Dispose() = () }
+
+                member _.IsEnabled(_level: LogLevel) = true
+
+                member _.Log<'TState>
+                    (
+                        level: LogLevel,
+                        _eventId: EventId,
+                        state: 'TState,
+                        ex: exn | null,
+                        formatter: Func<'TState, exn | null, string>
+                    ) =
+                    let message = formatter.Invoke(state, ex)
+                    lock gate (fun () -> entries.Add(level, Option.ofObj ex, message)) }
+
+        member _.Dispose() = ()
+
+let private hostedWithRefusalAndConfig
+    (configure: LiveAppConfig<int, int> -> LiveAppConfig<int, int>)
+    (connect: LiveHostConnectionOpener)
+    : Live * RecordingLoggerProvider =
+    let config =
+        { defaultAsyncConfig<int, int> () with
+            ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+            MaxBodyBytes = 64L }
+        |> configure
+
+    let builder = WebApplication.CreateBuilder()
+    let loggerProvider = new RecordingLoggerProvider()
+    builder.Logging.ClearProviders() |> ignore
+    builder.Logging.AddProvider(loggerProvider) |> ignore
+    let app = builder.Build()
+    let registry = mapFuaranLiveHostedWithRefusal app config connect
+
+    { App = app
+      Stream = delegateAt app config.StreamPath
+      Event = delegateAt app config.EventPath
+      Registry = registry
+      Config = config },
+    loggerProvider
+
+let private hostedWithRefusal (connect: LiveHostConnectionOpener) : Live * RecordingLoggerProvider =
+    hostedWithRefusalAndConfig id connect
+
+let private hostedWithLogger (connect: LiveHostConnectionFactory) : Live * RecordingLoggerProvider =
+    let config =
+        { defaultAsyncConfig<int, int> () with
+            ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+            MaxBodyBytes = 64L }
+
+    let builder = WebApplication.CreateBuilder()
+    let loggerProvider = new RecordingLoggerProvider()
+    builder.Logging.ClearProviders() |> ignore
+    builder.Logging.AddProvider(loggerProvider) |> ignore
+    let app = builder.Build()
+    let registry = mapFuaranLiveHosted app config connect
+
+    { App = app
+      Stream = delegateAt app config.StreamPath
+      Event = delegateAt app config.EventPath
+      Registry = registry
+      Config = config },
+    loggerProvider
 
 let private hosted (host: RecordingHost) = hostedWith host.Connect
 
@@ -320,4 +397,250 @@ let tests =
               Expect.isTrue ended "the request ends with its client"
               Expect.isFalse (ctx.Response.Headers.ContainsKey "Set-Cookie") "nothing was written to the response"
               Expect.equal l.Registry.Count 0 "and nothing is registered"
+          }
+
+          testTask
+              "Phase 3190 — open refusal for each reason answers its status with no cookie, no stream headers, empty body, and releases the limiter slot" {
+              for reason, expectedStatus in
+                  [ LiveOpenRefusal.Unauthenticated, 401
+                    LiveOpenRefusal.Forbidden, 403
+                    LiveOpenRefusal.NotFound, 404
+                    LiveOpenRefusal.Busy, 503 ] do
+                  let mutable calls = 0
+                  let mutable refuseNext = true
+
+                  let opener: LiveHostConnectionOpener =
+                      fun req ->
+                          async {
+                              calls <- calls + 1
+
+                              if refuseNext then
+                                  return Error reason
+                              else
+                                  return
+                                      Ok
+                                          { Handle = fun _ -> LiveAdmission.Accepted
+                                            Reattach = fun _ attach -> attach () }
+                          }
+
+                  let l, _ =
+                      hostedWithRefusalAndConfig
+                          (fun c ->
+                              { c with
+                                  Limits =
+                                      { LiveLimits.defaults with
+                                          MaxConnections = 1
+                                          MaxConnectionsPerAddress = 1
+                                          MaxConnectionsPerPrincipal = 1 } })
+                          opener
+
+                  let abort = new CancellationTokenSource()
+                  let ctx = requestAs l "alice" None
+                  ctx.RequestAborted <- abort.Token
+                  let body = new MemoryStream()
+                  ctx.Response.Body <- body
+                  let! ended = within (l.Stream.Invoke ctx)
+                  Expect.isTrue ended $"refusal {reason} completes the request"
+                  Expect.equal ctx.Response.StatusCode expectedStatus $"refusal {reason} answers {expectedStatus}"
+                  Expect.isFalse (ctx.Response.Headers.ContainsKey "Set-Cookie") $"refusal {reason} sets no cookie"
+
+                  Expect.isTrue
+                      (String.IsNullOrEmpty ctx.Response.ContentType)
+                      $"refusal {reason} writes no stream content-type"
+
+                  Expect.equal body.Length 0L $"refusal {reason} writes an empty body"
+                  Expect.equal l.Registry.Count 0 $"refusal {reason} registers nothing"
+
+                  // Limiter slot was released: a subsequent non-refused request succeeds under MaxConnections = 1.
+                  refuseNext <- false
+                  let! (s: Opened) = openedAs l "alice" None None
+                  Expect.equal calls 2 $"second open after {reason} reaches the opener"
+                  Expect.equal l.Registry.Count 1 $"second open after {reason} registers cleanly"
+                  do! s.Drop()
+          }
+
+          testTask
+              "Phase 3190 — a factory that throws answers 500, logs the error, writes no cookie/body, and registers nothing" {
+              let boom = InvalidOperationException "simulated host factory fault"
+
+              let lHosted, logsHosted = hostedWithLogger (fun _ -> async { return raise boom })
+
+              let ctx1 = requestAs lHosted "alice" None
+              let body1 = new MemoryStream()
+              ctx1.Response.Body <- body1
+              let! ended1 = within (lHosted.Stream.Invoke ctx1)
+              Expect.isTrue ended1 "throwing LiveHostConnectionFactory completes with 500"
+              Expect.equal ctx1.Response.StatusCode 500 "throwing LiveHostConnectionFactory answers 500"
+              Expect.isFalse (ctx1.Response.Headers.ContainsKey "Set-Cookie") "no cookie set on throw"
+              Expect.equal body1.Length 0L "empty body on throw"
+              Expect.equal lHosted.Registry.Count 0 "nothing registered on throw"
+
+              Expect.isTrue
+                  (logsHosted.Entries
+                   |> List.exists (fun (lvl, ex, _) -> lvl = LogLevel.Error && ex = Some(boom :> exn)))
+                  "error is logged via ILoggerFactory"
+
+              let lRefusal, logsRefusal = hostedWithRefusal (fun _ -> async { return raise boom })
+
+              let ctx2 = requestAs lRefusal "alice" None
+              let body2 = new MemoryStream()
+              ctx2.Response.Body <- body2
+              let! ended2 = within (lRefusal.Stream.Invoke ctx2)
+              Expect.isTrue ended2 "throwing LiveHostConnectionOpener completes with 500"
+              Expect.equal ctx2.Response.StatusCode 500 "throwing LiveHostConnectionOpener answers 500"
+              Expect.isFalse (ctx2.Response.Headers.ContainsKey "Set-Cookie") "no cookie set on opener throw"
+              Expect.equal body2.Length 0L "empty body on opener throw"
+              Expect.equal lRefusal.Registry.Count 0 "nothing registered on opener throw"
+
+              Expect.isTrue
+                  (logsRefusal.Entries
+                   |> List.exists (fun (lvl, ex, _) -> lvl = LogLevel.Error && ex = Some(boom :> exn)))
+                  "opener throw is logged via ILoggerFactory"
+          }
+
+          testTask
+              "Phase 3190 — host channel Close deregisters immediately, answers 410 for valid token and keeps 401 for forged token" {
+              let host = RecordingHost()
+              let l = hosted host
+              // Keep the default 30s ReconnectGrace to prove deregistration is immediate.
+              Expect.equal l.Registry.ReconnectGrace ConnectionRegistry.DefaultReconnectGrace "default grace active"
+
+              let! (s: Opened) = openedAs l "alice" None (Some "t1")
+              let req = List.exactlyOne host.Requests
+              Expect.equal l.Registry.Count 1 "connection registered while live"
+
+              // Host ends the connection via request.Channel.Close().
+              req.Channel.Close()
+              Expect.equal l.Registry.Count 0 "connection leaves registry immediately on host Close (not after grace)"
+              Expect.isTrue req.Lifetime.IsCancellationRequested "connection lifetime is cancelled on host Close"
+              let! streamEnded = within s.Run
+              Expect.isTrue streamEnded "open SSE stream ends once host closes its channel"
+
+              // Calling Close a second time is idempotent.
+              req.Channel.Close()
+              Expect.equal l.Registry.Count 0 "repeated host Close is a no-op"
+
+              // Event with the verified token for the ended connection -> 410 Gone.
+              let! goneStatus = post l "alice" (Some s.Token) (Some "t1") None clickBody
+              Expect.equal goneStatus 410 "verified token for ended connection answers 410 Gone"
+              Expect.isEmpty host.Events "ended connection's handler is not called"
+
+              // Forged, missing or cross-principal tokens still answer 401.
+              for label, user, cookie in
+                  [ "forged", "alice", Some "forged"
+                    "missing", "alice", None
+                    "cross-principal", "bob", Some s.Token ] do
+                  let! status = post l user cookie (Some "t1") None clickBody
+                  Expect.equal status 401 $"{label} token stays 401 after host close"
+          }
+
+          testTask
+              "Phase 3190 — reconnect after host Close opens a fresh connection through the factory and delivers a full page" {
+              let gate = obj ()
+              let requests = ResizeArray<LiveConnectionRequest>()
+              let mutable reattachCalls = 0
+
+              let fullPageHtml = "<main id=\"root\">rebuilt page</main>"
+
+              let opener: LiveHostConnectionOpener =
+                  fun req ->
+                      async {
+                          let visit =
+                              lock gate (fun () ->
+                                  requests.Add req
+                                  requests.Count)
+
+                          let frame =
+                              if visit = 1 then
+                                  { Seq = 1
+                                    Patches =
+                                      [ DomPatch.ReplaceFragment("root", "<main id=\"root\">first visit</main>") ]
+                                    Effects = [] }
+                              else
+                                  { Seq = 1
+                                    Patches = [ DomPatch.ReplaceFragment("root", fullPageHtml) ]
+                                    Effects = [] }
+
+                          req.Channel.Push frame
+
+                          return
+                              Ok
+                                  { Handle = fun _ -> LiveAdmission.Accepted
+                                    Reattach =
+                                      fun _ attach ->
+                                          reattachCalls <- reattachCalls + 1
+                                          attach () }
+                      }
+
+              let l, _ = hostedWithRefusal opener
+
+              let abort1 = new CancellationTokenSource()
+              let ctx1, body1, run1 = openStream l abort1.Token "alice" None (Some "t1") None
+              let! firstFrame = within (body1.Contains "first visit")
+              Expect.isTrue firstFrame "first visit receives initial frame"
+              let token = tokenOf l ctx1
+              let firstReq = lock gate (fun () -> requests[0])
+
+              // Host ends connection 1.
+              firstReq.Channel.Close()
+              Expect.equal l.Registry.Count 0 "registry empty immediately after host Close"
+              let! ended1 = within run1
+              Expect.isTrue ended1 "first stream ends"
+
+              // Client reconnects carrying cookie + Last-Event-ID: 1.
+              let abort2 = new CancellationTokenSource()
+
+              let _, body2, run2 =
+                  openStream l abort2.Token "alice" (Some token) (Some "t1") (Some 1)
+
+              let! rebuilt = within (body2.Contains "rebuilt page")
+              Expect.isTrue rebuilt "reconnect after host Close receives a full page"
+              let! hasReplace = within (body2.Contains "\"ReplaceFragment\"")
+              Expect.isTrue hasReplace "full page arrives as a ReplaceFragment patch"
+
+              let allReqs = lock gate (fun () -> List.ofSeq requests)
+              Expect.equal allReqs.Length 2 "factory called a second time for fresh connection"
+              Expect.equal allReqs[1].LastSeq (Some 1) "second open receives the client's reported Last-Event-ID"
+              Expect.equal reattachCalls 0 "ended connection was not re-attached"
+              Expect.equal l.Registry.Count 1 "new connection is registered"
+
+              abort2.Cancel()
+              let! ended2 = within run2
+              Expect.isTrue ended2 "second stream ends cleanly"
+          }
+
+          testTask
+              "Phase 3190 — a host using mapFuaranLiveHosted without open refusal or Close behaves identically byte for byte on the wire" {
+              let host = RecordingHost()
+              let l = hosted host
+              let abort = new CancellationTokenSource()
+              let ctx, body, run = openStream l abort.Token "alice" None None None
+              let! opened = within body.Flushed
+              Expect.isTrue opened "stream opens"
+
+              let req = List.exactlyOne host.Requests
+
+              let frame =
+                  { Seq = 1
+                    Patches = [ DomPatch.SetText("counter", "42") ]
+                    Effects = [] }
+
+              let expectedWire = FrameWire.encodeSse frame
+              req.Channel.Push frame
+              let! arrived = within (body.Contains "counter")
+              Expect.isTrue arrived "frame arrived on wire"
+              Expect.equal body.Text expectedWire "SSE wire bytes are byte-for-byte identical to FrameWire.encodeSse"
+
+              let token = tokenOf l ctx
+              let! okStatus = post l "alice" (Some token) None None clickBody
+              Expect.equal okStatus 204 "accepted event stays 204"
+
+              host.Refuse <- true
+              let! refStatus = post l "alice" (Some token) None None clickBody
+              Expect.equal refStatus 429 "refused event stays 429"
+              Expect.equal l.Registry.Count 1 "connection stays registered on 429"
+
+              abort.Cancel()
+              let! ended = within run
+              Expect.isTrue ended "stream ends cleanly"
           } ]

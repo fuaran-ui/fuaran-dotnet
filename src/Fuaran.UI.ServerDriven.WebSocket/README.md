@@ -160,21 +160,40 @@ is made before the socket is accepted, and a browser `WebSocket` can set no
 header. The rules are the SSE backend's, run by the same registry type in
 `Fuaran.UI.ServerDriven` (`LiveConnectionRegistry`).
 
-## A connection the host supplies (Phase 3119)
+## A connection the host supplies (Phase 3119, extended Phase 3190)
 
 A host that runs its own loop maps the same two endpoints with
-`mapFuaranLiveWebSocketHosted`, which takes the same `LiveWsConfig` and a
-`LiveHostConnectionFactory` (from `Fuaran.UI.ServerDriven`). The factory is handed
-the resolved principal, the connection's key, its outbound channel, the client's
-`lastSeq` and a lifetime token, and returns a `Handle` and a `Reattach`. Every
-check above runs before the host's code — the token before the upgrade is
-accepted, the message cap, the guarded parse, the tab — and
-`mapFuaranLiveWebSocket` / `mapFuaranLiveWebSocketAsync` are this same entry with
-the built-in `LiveConnection` supplied, so there is one body. A `Handle`
-answering `Refused` closes the socket with **1013** (try again later) and keeps
-the connection for its grace, so the client's ordinary reconnect with `lastSeq`
-re-attaches; that re-attach calls the host's `Reattach` with the client's
-sequence. The SSE backend's README shows the factory in full.
+`mapFuaranLiveWebSocketHosted` (taking a `LiveHostConnectionFactory`) or
+`mapFuaranLiveWebSocketHostedWithRefusal` (taking a `LiveHostConnectionOpener`,
+which may decline to open with `LiveOpenRefusal`), over the same `LiveWsConfig`.
+The factory is handed the resolved principal, the connection's key, its outbound
+channel, the client's `lastSeq` and a lifetime token, and returns a `Handle` and
+a `Reattach`. Every check above runs before the host's code — origin validation,
+connection limits, the token before the upgrade is accepted, the message cap,
+the guarded parse, the tab — and `mapFuaranLiveWebSocket` /
+`mapFuaranLiveWebSocketAsync` / `mapFuaranLiveWebSocketHosted` share one body
+with `mapFuaranLiveWebSocketHostedWithRefusal`.
+
+- **Open refusal (Phase 3190).** Returning `Error refusal` from
+  `LiveHostConnectionOpener` refuses the upgrade pre-accept with **401**
+  (`Unauthenticated`), **403** (`Forbidden`), **404** (`NotFound`) or **503**
+  (`Busy`), sets no cookie, writes an empty body, registers nothing, and
+  releases the limiter slot. An unhandled throw from either factory is logged at
+  `Error` via `ILoggerFactory` (stderr fallback) and refuses the upgrade
+  pre-accept with **500** and nothing registered.
+- **Per-event refusal.** A `Handle` answering `Refused` closes the socket with
+  **1013** (try again later) and keeps the connection for its grace, so the
+  client's ordinary reconnect with `lastSeq` re-attaches; that re-attach calls
+  the host's `Reattach` with the client's sequence.
+- **Host-initiated close (Phase 3190).** Calling `request.Channel.Close()`
+  removes the connection from the registry immediately (not after
+  `ReconnectGrace`) and closes the socket with **`4410`**
+  (`Endpoints.GoneCloseStatusCode`, distinct from `1013`). When the client
+  reconnects with its cookie and `?lastSeq=`, the transport opens a fresh
+  connection through the host factory so a full page arrives.
+
+The SSE backend's README shows a refusing opener in full; see
+`docs/DECISIONS.md` D76 and D115.
 
 ## SSE+POST vs WebSocket
 

@@ -690,18 +690,20 @@ durable store survives a restart and crosses nodes.
 
 ---
 
-## A connection the host supplies (Phase 3119)
+## A connection the host supplies (Phase 3119, extended Phase 3190)
 
 A host that runs its own loop – it steps a runtime of its own and pushes frames
 it lowered itself – needs the transport's admission without the built-in
-`LiveConnection`. Each transport has a hosted entry for this:
-`mapFuaranLiveHosted` (SSE+POST, over `LiveAppConfig`) and
-`mapFuaranLiveWebSocketHosted` (over `LiveWsConfig`). Each takes the same
-configuration record and a `LiveHostConnectionFactory` in place of the session
-factory. The transport still makes every check it makes for a session – the
-principal-bound connection token, the tab binding, the inbound byte cap, the
-guarded parse, the re-attach within the reconnect grace – before any host code
-runs.
+`LiveConnection`. Each transport has hosted entries for this:
+`mapFuaranLiveHosted` / `mapFuaranLiveHostedWithRefusal` (SSE+POST, over
+`LiveAppConfig`) and `mapFuaranLiveWebSocketHosted` /
+`mapFuaranLiveWebSocketHostedWithRefusal` (over `LiveWsConfig`). Each takes the
+same configuration record and a `LiveHostConnectionFactory` (or
+`LiveHostConnectionOpener`) in place of the session factory. The transport still
+makes every check it makes for a session – the origin check, the principal-bound
+connection token, the tab binding, the connection limits, the inbound byte cap,
+the guarded parse, the re-attach within the reconnect grace – before any host
+code runs.
 
 - **The factory's input** is a `LiveConnectionRequest`: the resolved
   `Principal`, the `Key` the connection is registered under, the outbound
@@ -709,25 +711,50 @@ runs.
   `LastSeq` (`Some` asks for a full-document re-baseline) and a `Lifetime`
   token cancelled when the registry evicts the connection. It may await; a
   factory that never answers ends with its request.
+- **Refusal at open (Phase 3190).** With `mapFuaranLiveHostedWithRefusal` /
+  `mapFuaranLiveWebSocketHostedWithRefusal`, the host's `LiveHostConnectionOpener`
+  returns `Async<Result<LiveHostConnection, LiveOpenRefusal>>`. The closed
+  four-case union `LiveOpenRefusal` maps via `LiveOpenRefusal.statusCode` to:
+  `Unauthenticated` (**401**), `Forbidden` (**403**), `NotFound` (**404**) and
+  `Busy` (**503**). On `Error refusal`, SSE answers the status before writing
+  stream headers or setting a cookie, and WebSocket refuses the upgrade
+  pre-accept with the same status; both write an empty body (revealing only the
+  status class), register nothing and release the connection-limiter slot. An
+  unhandled throw from either factory is caught, logged at `Error` via
+  `ILoggerFactory` (stderr fallback), answered **500** with an empty body and no
+  cookie, and leaves nothing registered.
 - **It answers a `LiveHostConnection`** of two handlers. `Handle` receives each
   event that passed the checks and answers `LiveAdmission.Accepted` or
   `Refused`. `Reattach` is called by a reconnect inside the grace with the
   client's last-applied sequence; it calls the `attach` it is given exactly
   once, under its own serialisation, then catches the client up on the channel.
-- **A refusal is told to the client** in the transport's own terms, and the
-  connection is kept: on SSE+POST the event's POST is answered **429**, and the
-  stream stays open; on the WebSocket the socket is closed with **1013** (try
-  again later), and the connection is held for its reconnect grace, so the
+- **Per-event refusal is told to the client** in the transport's own terms, and
+  the connection is kept: on SSE+POST the event's POST is answered **429**, and
+  the stream stays open; on the WebSocket the socket is closed with **1013**
+  (try again later), and the connection is held for its reconnect grace, so the
   client's ordinary reconnect with `?lastSeq=` re-attaches to it.
+- **Ending a connection is immediate (Phase 3190).** When the host calls
+  `request.Channel.Close()`, the connection leaves the registry immediately (not
+  when `ReconnectGrace` expires) and its `Lifetime` token is cancelled. On
+  SSE+POST, any subsequent event whose correlation token verifies against an
+  unregistered connection is answered **410 Gone** (a missing, forged or
+  cross-principal token still answers **401**). On WebSocket, the transport
+  closes the socket with **`4410`** (`Endpoints.GoneCloseStatusCode`, RFC 6455
+  private-use gone code, distinct from `1013`). When the client reconnects with
+  its cookie and `Last-Event-ID` / `?lastSeq=`, `TryReattach` misses and the
+  transport opens a fresh connection through the host factory so a full page
+  arrives.
 
 There is one body per transport: `mapFuaranLive`, `mapFuaranLiveAsync`,
-`mapFuaranLiveWebSocket` and `mapFuaranLiveWebSocketAsync` are the hosted entry
-with the built-in connection supplied (`LiveHostConnection.ofLiveConnection`,
-which always answers `Accepted`). What a hosted connection then does with an
-event is host code: none of the driver's guarantees (the declared update, the
-effect gate, G1 validation) apply to it. The ruling is `docs/DECISIONS.md` D76;
-`src/Fuaran.UI.ServerDriven.AspNetCore/README.md` shows a factory in full, and
-`src/Fuaran.UI.ServerDriven.WebSocket/README.md` covers the WebSocket entry.
+`mapFuaranLiveHosted`, `mapFuaranLiveWebSocket`, `mapFuaranLiveWebSocketAsync`
+and `mapFuaranLiveWebSocketHosted` share the same per-transport pipeline as the
+refusing hosted entries (`LiveHostConnection.ofLiveConnection` wraps the
+built-in connection and always answers `Accepted`). What a hosted connection
+then does with an event is host code: none of the driver's guarantees (the
+declared update, the effect gate, G1 validation) apply to it. The rulings are
+`docs/DECISIONS.md` D76 and D115; `src/Fuaran.UI.ServerDriven.AspNetCore/README.md`
+shows a factory in full, and `src/Fuaran.UI.ServerDriven.WebSocket/README.md`
+covers the WebSocket entry.
 
 ---
 

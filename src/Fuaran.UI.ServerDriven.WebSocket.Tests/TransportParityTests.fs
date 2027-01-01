@@ -36,6 +36,7 @@ open Expecto
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Http.Features
+open Microsoft.Extensions.Logging
 open Microsoft.Extensions.Primitives
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.OriginCheck
@@ -1016,4 +1017,378 @@ let liveLimitsParityTests =
               Expect.isTrue sse.IdleClosedQuietConnection "quiet connection closed on IdleTimeout"
               Expect.isTrue sse.HeartbeatConfiguredOrEmitted "heartbeat active on both transports"
               Expect.isTrue sse.QueueOverflowClosedConnection "outbound queue overflow closes connection"
+          } ]
+
+// ─── Phase 3190: both transports give the SAME answer on open refusal, throw and host close ─
+
+type private OpenRefusalAndClosePosture =
+    { RefusalStatuses: (LiveOpenRefusal * int * bool * bool * int * bool) list
+      ThrownStatus: int
+      ThrownLogged: bool
+      ThrownCookieAbsent: bool
+      ThrownBodyEmpty: bool
+      ThrownRegistryCount: int
+      ImmediateDeregisterCount: int
+      LifetimeCancelledOnClose: bool
+      GoneSignalled: bool
+      ForgedTokenStatus401: bool
+      ReconnectOpenedFresh: bool
+      ReconnectLastSeq: int option
+      ReconnectRegistryCount: int }
+
+let private allRefusalReasons =
+    [ LiveOpenRefusal.Unauthenticated
+      LiveOpenRefusal.Forbidden
+      LiveOpenRefusal.NotFound
+      LiveOpenRefusal.Busy ]
+
+let private probeSseOpenRefusalAndClose () : Task<OpenRefusalAndClosePosture> =
+    task {
+        // 1. All 4 open refusals: status, no cookie, empty body, Registry.Count = 0, limiter slot released.
+        let refusalOutcomes =
+            ResizeArray<LiveOpenRefusal * int * bool * bool * int * bool>()
+
+        for reason in allRefusalReasons do
+            let mutable refuseNext = true
+
+            let opener: LiveHostConnectionOpener =
+                fun _ ->
+                    async {
+                        if refuseNext then
+                            return Error reason
+                        else
+                            return
+                                Ok
+                                    { Handle = fun _ -> LiveAdmission.Accepted
+                                      Reattach = fun _ attach -> attach () }
+                    }
+
+            let config =
+                { AspNetCore.Endpoints.defaultAsyncConfig<int, int> () with
+                    ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                    Limits =
+                        { LiveLimits.defaults with
+                            MaxConnections = 1
+                            MaxConnectionsPerAddress = 1
+                            MaxConnectionsPerPrincipal = 1 } }
+
+            let app = WebApplication.CreateBuilder().Build()
+            let registry = AspNetCore.Endpoints.mapFuaranLiveHostedWithRefusal app config opener
+            let streamDel = delegateAt app config.StreamPath
+
+            let ctx = DefaultHttpContext()
+            ctx.RequestServices <- app.Services
+            ctx.Request.Headers[userHeader] <- "alice"
+            let! ended = within (streamDel.Invoke ctx)
+            Expect.isTrue ended $"SSE parity: refusal {reason} ends"
+            let status = ctx.Response.StatusCode
+            let noCookie = not (ctx.Response.Headers.ContainsKey "Set-Cookie")
+
+            let emptyBody =
+                not ctx.Response.HasStarted && String.IsNullOrEmpty ctx.Response.ContentType
+
+            let countAfterRefusal = registry.Count
+
+            refuseNext <- false
+            use ab = new CancellationTokenSource()
+            let ctx2 = DefaultHttpContext()
+            ctx2.RequestServices <- app.Services
+            ctx2.RequestAborted <- ab.Token
+            ctx2.Request.Headers[userHeader] <- "alice"
+            let run2 = streamDel.Invoke ctx2
+            let! reAdmitted = eventually (fun () -> registry.Count = 1)
+            ab.Cancel()
+            let! _ = within run2
+
+            refusalOutcomes.Add(reason, status, noCookie, emptyBody, countAfterRefusal, reAdmitted)
+
+        // 2. Thrown factory: 500, logged at Error, no cookie, empty body, Registry.Count = 0.
+        let boom = InvalidOperationException "parity factory fault"
+        let throwBuilder = WebApplication.CreateBuilder()
+        let throwLogger = new RecordingLoggerProvider()
+        throwBuilder.Logging.ClearProviders() |> ignore
+        throwBuilder.Logging.AddProvider(throwLogger) |> ignore
+        let throwApp = throwBuilder.Build()
+
+        let throwCfg =
+            { AspNetCore.Endpoints.defaultAsyncConfig<int, int> () with
+                ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader] }
+
+        let throwReg =
+            AspNetCore.Endpoints.mapFuaranLiveHostedWithRefusal throwApp throwCfg (fun _ -> async { return raise boom })
+
+        let throwCtx = DefaultHttpContext()
+        throwCtx.RequestServices <- throwApp.Services
+        throwCtx.Request.Headers[userHeader] <- "alice"
+        let! throwEnded = within ((delegateAt throwApp throwCfg.StreamPath).Invoke throwCtx)
+        Expect.isTrue throwEnded "SSE parity: thrown factory ends"
+
+        let thrownLogged =
+            throwLogger.Entries
+            |> List.exists (fun (lvl, ex, _) -> lvl = LogLevel.Error && ex = Some(boom :> exn))
+
+        // 3. Host Close -> immediate deregister, 410 on valid token, 401 on forged token, reconnect opens fresh.
+        let requests = ResizeArray<LiveConnectionRequest>()
+
+        let closeOpener: LiveHostConnectionOpener =
+            fun req ->
+                async {
+                    requests.Add req
+
+                    req.Channel.Push
+                        { Seq = 1
+                          Patches = [ DomPatch.ReplaceFragment("root", "<main>fresh</main>") ]
+                          Effects = [] }
+
+                    return
+                        Ok
+                            { Handle = fun _ -> LiveAdmission.Accepted
+                              Reattach = fun _ attach -> attach () }
+                }
+
+        let closeCfg =
+            { AspNetCore.Endpoints.defaultAsyncConfig<int, int> () with
+                ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader] }
+
+        let closeApp = WebApplication.CreateBuilder().Build()
+
+        let closeReg =
+            AspNetCore.Endpoints.mapFuaranLiveHostedWithRefusal closeApp closeCfg closeOpener
+
+        let closeStream = delegateAt closeApp closeCfg.StreamPath
+        let closeEvent = delegateAt closeApp closeCfg.EventPath
+
+        use ab1 = new CancellationTokenSource()
+        let s1 = DefaultHttpContext()
+        s1.RequestServices <- closeApp.Services
+        s1.RequestAborted <- ab1.Token
+        s1.Request.Headers[userHeader] <- "alice"
+        s1.Request.QueryString <- QueryString "?tab=t1"
+        let run1 = closeStream.Invoke s1
+        let! reg1 = eventually (fun () -> closeReg.Count = 1)
+        Expect.isTrue reg1 "SSE parity: initial connection registered"
+        let set = string s1.Response.Headers["Set-Cookie"]
+
+        let token =
+            Uri.UnescapeDataString(set.Substring(closeCfg.CookieName.Length + 1).Split(';').[0])
+
+        let req1 = requests[0]
+        req1.Channel.Close()
+        let immediateCount = closeReg.Count
+        let lifetimeCancelled = req1.Lifetime.IsCancellationRequested
+        let! ended1 = within run1
+        Expect.isTrue ended1 "SSE parity: first stream ends after host Close"
+
+        let postEvent (cookie: string) =
+            task {
+                let p = DefaultHttpContext()
+                p.RequestServices <- closeApp.Services
+                p.Request.Method <- "POST"
+                p.Request.Scheme <- "https"
+                p.Request.Host <- HostString "app.example.com"
+                p.Request.Headers["Origin"] <- "https://app.example.com"
+                p.Request.Headers[userHeader] <- "alice"
+                p.Request.Headers["Cookie"] <- $"{closeCfg.CookieName}={Uri.EscapeDataString cookie}"
+                p.Request.Headers[AspNetCore.Endpoints.TabHeader] <- "t1"
+
+                p.Request.Body <-
+                    (new ByteArrayContent(Encoding.UTF8.GetBytes """{"nodeId":"go","event":"click"}""")).ReadAsStream()
+
+                let! answered = within (closeEvent.Invoke p)
+                Expect.isTrue answered "SSE parity: POST answered"
+                return p.Response.StatusCode
+            }
+
+        let! goneStatus = postEvent token
+        let! forgedStatus = postEvent "forged"
+
+        // Reconnect with old cookie + Last-Event-ID: 1 -> opens fresh connection.
+        use ab2 = new CancellationTokenSource()
+        let s2 = DefaultHttpContext()
+        s2.RequestServices <- closeApp.Services
+        s2.RequestAborted <- ab2.Token
+        s2.Request.Headers[userHeader] <- "alice"
+        s2.Request.Headers["Cookie"] <- $"{closeCfg.CookieName}={Uri.EscapeDataString token}"
+        s2.Request.QueryString <- QueryString "?tab=t1"
+        s2.Request.Headers["Last-Event-ID"] <- "1"
+        let run2 = closeStream.Invoke s2
+        let! reg2 = eventually (fun () -> closeReg.Count = 1)
+        Expect.isTrue reg2 "SSE parity: reconnected connection registered"
+        let reconnCount = closeReg.Count
+        ab2.Cancel()
+        let! _ = within run2
+
+        return
+            { RefusalStatuses = List.ofSeq refusalOutcomes
+              ThrownStatus = throwCtx.Response.StatusCode
+              ThrownLogged = thrownLogged
+              ThrownCookieAbsent = not (throwCtx.Response.Headers.ContainsKey "Set-Cookie")
+              ThrownBodyEmpty =
+                not throwCtx.Response.HasStarted
+                && String.IsNullOrEmpty throwCtx.Response.ContentType
+              ThrownRegistryCount = throwReg.Count
+              ImmediateDeregisterCount = immediateCount
+              LifetimeCancelledOnClose = lifetimeCancelled
+              GoneSignalled = goneStatus = 410
+              ForgedTokenStatus401 = forgedStatus = 401
+              ReconnectOpenedFresh = requests.Count = 2
+              ReconnectLastSeq = if requests.Count >= 2 then requests[1].LastSeq else None
+              ReconnectRegistryCount = reconnCount }
+    }
+
+let private probeWsOpenRefusalAndClose () : Task<OpenRefusalAndClosePosture> =
+    task {
+        // 1. All 4 open refusals: status, no cookie, empty body, Registry.Count = 0, limiter slot released.
+        let refusalOutcomes =
+            ResizeArray<LiveOpenRefusal * int * bool * bool * int * bool>()
+
+        for reason in allRefusalReasons do
+            let mutable refuseNext = true
+
+            let opener: LiveHostConnectionOpener =
+                fun _ ->
+                    async {
+                        if refuseNext then
+                            return Error reason
+                        else
+                            return
+                                Ok
+                                    { Handle = fun _ -> LiveAdmission.Accepted
+                                      Reattach = fun _ attach -> attach () }
+                    }
+
+            let l, _ =
+                hostedWithRefusalAndConfig
+                    (fun c ->
+                        { c with
+                            Limits =
+                                { LiveLimits.defaults with
+                                    MaxConnections = 1
+                                    MaxConnectionsPerAddress = 1
+                                    MaxConnectionsPerPrincipal = 1 } })
+                    opener
+
+            let! token = mint l "alice" None None
+            let server, _ = socketPair ()
+            let ctx = requestAs l "alice" (Some token) None None
+            let up = SocketUpgrade server
+            ctx.Features.Set<IHttpWebSocketFeature> up
+            let! ended = within (l.Socket.Invoke ctx)
+            Expect.isTrue ended $"WS parity: refusal {reason} ends"
+            Expect.isFalse up.WasAccepted $"WS parity: refusal {reason} not accepted"
+            let status = ctx.Response.StatusCode
+            let noCookie = not (ctx.Response.Headers.ContainsKey "Set-Cookie")
+
+            let emptyBody =
+                not ctx.Response.HasStarted && String.IsNullOrEmpty ctx.Response.ContentType
+
+            let countAfterRefusal = l.Registry.Count
+
+            refuseNext <- false
+            let! s = opened l "alice" token None None
+            let reAdmitted = l.Registry.Count = 1
+            do! drop s
+
+            refusalOutcomes.Add(reason, status, noCookie, emptyBody, countAfterRefusal, reAdmitted)
+
+        // 2. Thrown factory: 500, logged at Error, no cookie, empty body, Registry.Count = 0.
+        let boom = InvalidOperationException "parity WS factory fault"
+        let lThrow, throwLogger = hostedWithRefusal (fun _ -> async { return raise boom })
+        let! throwToken = mint lThrow "alice" None None
+        let serverT, _ = socketPair ()
+        let ctxT = requestAs lThrow "alice" (Some throwToken) None None
+        let upT = SocketUpgrade serverT
+        ctxT.Features.Set<IHttpWebSocketFeature> upT
+        let! throwEnded = within (lThrow.Socket.Invoke ctxT)
+        Expect.isTrue throwEnded "WS parity: thrown factory ends"
+        Expect.isFalse upT.WasAccepted "WS parity: thrown factory not accepted"
+
+        let thrownLogged =
+            throwLogger.Entries
+            |> List.exists (fun (lvl, ex, _) -> lvl = LogLevel.Error && ex = Some(boom :> exn))
+
+        // 3. Host Close -> immediate deregister, close 4410, forged token 401, reconnect opens fresh.
+        let requests = ResizeArray<LiveConnectionRequest>()
+
+        let closeOpener: LiveHostConnectionOpener =
+            fun req ->
+                async {
+                    requests.Add req
+
+                    req.Channel.Push
+                        { Seq = 1
+                          Patches = [ DomPatch.ReplaceFragment("root", "<main>fresh</main>") ]
+                          Effects = [] }
+
+                    return
+                        Ok
+                            { Handle = fun _ -> LiveAdmission.Accepted
+                              Reattach = fun _ attach -> attach () }
+                }
+
+        let lClose, _ = hostedWithRefusal closeOpener
+        let! token = mint lClose "alice" None (Some "t1")
+        let! s1 = opened lClose "alice" token (Some "t1") None
+        let! _, _ = next s1
+        let req1 = requests[0]
+
+        req1.Channel.Close()
+        let immediateCount = lClose.Registry.Count
+        let lifetimeCancelled = req1.Lifetime.IsCancellationRequested
+        do! closed s1
+
+        let goneSignalled =
+            s1.Client.CloseStatus = Nullable(enum<WebSocketCloseStatus> Endpoints.GoneCloseStatusCode)
+
+        let! forgedStatus, forgedAccepted = upgradeRefused lClose "alice" (Some "forged")
+        Expect.isFalse forgedAccepted "WS parity: forged upgrade not accepted"
+
+        // Reconnect with ?lastSeq=1 -> opens fresh connection and delivers full page.
+        let! s2 = opened lClose "alice" token (Some "t1") (Some 1)
+        let! _, reconnBody = next s2
+        Expect.stringContains reconnBody "\"ReplaceFragment\"" "WS parity: full page delivered on reconnect"
+        let reconnCount = lClose.Registry.Count
+        do! drop s2
+
+        return
+            { RefusalStatuses = List.ofSeq refusalOutcomes
+              ThrownStatus = ctxT.Response.StatusCode
+              ThrownLogged = thrownLogged
+              ThrownCookieAbsent = not (ctxT.Response.Headers.ContainsKey "Set-Cookie")
+              ThrownBodyEmpty = not ctxT.Response.HasStarted && String.IsNullOrEmpty ctxT.Response.ContentType
+              ThrownRegistryCount = lThrow.Registry.Count
+              ImmediateDeregisterCount = immediateCount
+              LifetimeCancelledOnClose = lifetimeCancelled
+              GoneSignalled = goneSignalled
+              ForgedTokenStatus401 = forgedStatus = 401
+              ReconnectOpenedFresh = requests.Count = 2
+              ReconnectLastSeq = if requests.Count >= 2 then requests[1].LastSeq else None
+              ReconnectRegistryCount = reconnCount }
+    }
+
+[<Tests>]
+let openRefusalAndHostCloseParityTests =
+    testSequenced
+    <| testList
+        "Transport parity — open refusal, thrown factory, and host close (Phase 3190)"
+        [ testTask "both live transports handle open refusal, thrown factory, host close, and reconnect identically" {
+              let! sse = probeSseOpenRefusalAndClose ()
+              let! ws = probeWsOpenRefusalAndClose ()
+
+              Expect.equal ws sse "SSE and WebSocket share exact open-refusal, fault, host-close, and reconnect posture"
+
+              Expect.equal
+                  (sse.RefusalStatuses |> List.map (fun (r, s, _, _, _, _) -> r, s))
+                  [ LiveOpenRefusal.Unauthenticated, 401
+                    LiveOpenRefusal.Forbidden, 403
+                    LiveOpenRefusal.NotFound, 404
+                    LiveOpenRefusal.Busy, 503 ]
+                  "all four open-refusal reasons map to 401/403/404/503"
+
+              Expect.equal sse.ThrownStatus 500 "thrown factory answers 500"
+              Expect.isTrue sse.ThrownLogged "thrown factory is logged"
+              Expect.equal sse.ImmediateDeregisterCount 0 "host close deregisters immediately"
+              Expect.isTrue sse.GoneSignalled "host close signals gone on both transports"
+              Expect.isTrue sse.ForgedTokenStatus401 "forged token stays 401"
+              Expect.isTrue sse.ReconnectOpenedFresh "reconnect after host close opens a fresh connection"
           } ]
