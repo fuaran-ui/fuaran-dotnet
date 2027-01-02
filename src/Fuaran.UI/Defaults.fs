@@ -708,7 +708,12 @@ let grid<'row, 'Msg> : GridSpecOf<'row, 'Msg> =
       // Phase 425 (surfaced here by Phase 1646) — no declared key field by
       // default, which is what every grid built from this default already
       // emitted, `Fuaran.grid` having pinned the slot off until now.
-      RowKeyField = Option.None }
+      RowKeyField = Option.None
+      // Phase 3340 (D117) — flat grid by default: neither hierarchical parent
+      // pointer nor disclosure state key is declared, so pre-3340 wire and DOM
+      // emissions stay byte-identical.
+      ParentKeyField = Option.None
+      ExpandedStateKey = Option.None }
 
 /// Phase 2055 — the tree-level (erased) `DataGrid` seed, which a constructor
 /// that builds the wire record directly copies:
@@ -737,7 +742,9 @@ let dataGrid<'Msg> : DataGridSpec<'Msg> =
       WindowStateKey = Option.None
       RowTotal = Option.None
       Reorderable = false
-      StaticRows = Option.None }
+      StaticRows = Option.None
+      ParentKeyField = Option.None
+      ExpandedStateKey = Option.None }
 
 let column<'Msg> : Column<'Msg> =
     { Label = ""

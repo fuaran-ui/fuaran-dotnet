@@ -575,7 +575,10 @@ let buildSignatureCatalogueFrom (schemaText: string) : string * CatalogueRow lis
                 "closure"
             else
                 c.GetRawText()
-        elif hasProp "not" el then
+        // Untyped negation (`{ "not": { "type": "null" } }`) renders as `any`; a typed
+        // slot narrowed by `not` (e.g. `{ "type": "string", ..., "not": { "pattern": "^host\\." } }`)
+        // falls through to its declared `"type"` branch so it teaches `str` rather than `any`.
+        elif hasProp "not" el && not (hasProp "type" el) then
             "any"
         elif
             isHoistedAllOf el

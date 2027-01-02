@@ -1584,6 +1584,9 @@ let rec jvalOfResolved (v: obj) : JVal option =
     | :? (obj list) as xs ->
         // The `JValObj` array lowering (the bounded server store's shape).
         liftListWith jvalOfResolved xs
+    | :? (string list) as ss -> Some(JArr(ss |> List.map JStr))
+    | :? (string[]) as ss -> Some(JArr(ss |> Array.toList |> List.map JStr))
+    | :? (obj[]) as xs -> liftArrayWith jvalOfResolved xs
     | :? Map<string, obj> as m ->
         // The `JValObj` object lowering / a single `Row`.
         let buf = ResizeArray<string * JVal>(m.Count)
@@ -3484,6 +3487,23 @@ let readExpandedItems (sources: BindingSources) (key: string option) : Set<strin
     |> Option.bind (stateJVal sources)
     |> Option.map TreeModel.expandedOfJVal
     |> Option.defaultValue Set.empty
+
+/// Phase 3340 (D117) — read the explicit open-parent-keys override for a
+/// hierarchical `DataGrid`'s `expandedStateKey`: `Some openSet` when `key` is
+/// declared AND present in `sources.State`, or `None` when `key` is absent OR
+/// unset in `sources.State` (the deterministic static-expanded SSR floor).
+let readTreeGridExpandedOverride (sources: BindingSources) (key: string option) : Set<string> option =
+    match key with
+    | None -> None
+    | Some k ->
+        match Map.tryFind k sources.State with
+        | None -> None
+        | Some raw ->
+            Some(
+                match jvalOfResolved raw with
+                | Some jv -> TreeModel.expandedOfJVal jv
+                | None -> Set.empty
+            )
 
 /// Phase 1120 — the row a `Tree` currently has SELECTED, read off the named
 /// State key and decoded by `TreeModel.selectedOfJVal` (a bare, non-empty row-id

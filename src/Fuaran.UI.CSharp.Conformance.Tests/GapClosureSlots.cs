@@ -256,6 +256,24 @@ internal static class GapClosureSlots
             && rowVarying.Contains("\"labelField\":\"archiveLabel\"")
             && rowVarying.Contains("\"whenField\":\"canPromote\""),
             rowVarying);
+
+        // ── Phase 3340 — hierarchical expandable DataGrid treegrid (D117) ───
+        var treeGrid = Fuaran.DataGrid(new DataGridOptions<Row>
+        {
+            Id = "accounts",
+            ToRow = r => r.Cells,
+            RowKeyField = "id",
+            ParentKeyField = "parentId",
+            ExpandedStateKey = "accounts-open",
+            Columns = [Column.Text("Account", _ => ""), Column.Numeric("Amount", _ => 0.0)],
+        }).Encode();
+        h.Check("3340: parentKeyField + expandedStateKey reach the wire",
+            treeGrid.Contains("\"parentKeyField\":\"parentId\"")
+            && treeGrid.Contains("\"expandedStateKey\":\"accounts-open\""),
+            treeGrid);
+        h.Check("3340 control: flat grid omits parentKeyField and expandedStateKey",
+            !plain.Contains("parentKeyField") && !plain.Contains("expandedStateKey"),
+            plain);
     }
 
     /// <summary>A minimal row type for the grid checks — the veneer's REQUIRED

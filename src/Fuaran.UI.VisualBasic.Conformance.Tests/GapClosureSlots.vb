@@ -189,6 +189,18 @@ Module GapClosureSlots
                 teamsGrid.Contains("""labelField"":""archiveLabel""") AndAlso
                 teamsGrid.Contains("""whenField"":""canPromote"""), teamsGrid)
 
+        ' ── Phase 3340 — hierarchical expandable DataGrid treegrid (D117) ───────
+        Dim treeGrid = FuaranXml.Encode(
+            <DataGrid id="accounts" row-key-field="id" parent-key-field="parentId" expanded-state-key="accounts-open">
+                <Column type="text" label="Account" field="name"/>
+                <Column type="numeric" label="Amount" field="amount"/>
+            </DataGrid>)
+        h.Check("3340: VB parent-key-field and expanded-state-key reach the wire",
+                treeGrid.Contains("""parentKeyField"":""parentId""") AndAlso
+                treeGrid.Contains("""expandedStateKey"":""accounts-open"""), treeGrid)
+        h.Check("3340 control: flat VB DataGrid omits parentKeyField and expandedStateKey",
+                Not plainJson.Contains("parentKeyField") AndAlso Not plainJson.Contains("expandedStateKey"), plainJson)
+
     End Sub
 
 End Module

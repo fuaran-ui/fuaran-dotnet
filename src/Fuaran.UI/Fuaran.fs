@@ -2764,6 +2764,8 @@ module Fuaran =
               // Phase 1892 — and the row window with its declared total.
               WindowStateKey = spec.WindowStateKey
               RowTotal = spec.RowTotal
+              ParentKeyField = spec.ParentKeyField
+              ExpandedStateKey = spec.ExpandedStateKey
               Columns = spec.Columns |> List.map Column.erase
               OnRowClick = spec.OnRowClick
               Editable = spec.Editable

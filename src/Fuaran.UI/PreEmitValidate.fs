@@ -2069,6 +2069,12 @@ type PreEmitDefect =
     /// `projection` request). Carries the projection's key, its kind (`notes` or
     /// `complete`), and the source key.
     | ProjectionAccountSourceInvalid of projection: string * kind: string * source: string
+    /// **FUARAN226 (Error, Phase 3340, D117)**. A `DataGrid` declares an invalid
+    /// hierarchical treegrid field (`parentKeyField` or `expandedStateKey`):
+    /// `parentKeyField` is empty/whitespace, lacks a non-empty `rowKeyField`, or
+    /// equals `rowKeyField`; or `expandedStateKey` is empty/whitespace or uses the
+    /// reserved `host.` prefix.
+    | TreeGridFieldInvalid of nodeId: string * field: string * problem: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3685,6 +3691,13 @@ module DefectCodes =
               Severity.Error,
               "{kind} projection '{projection}' reads '{source}', which is not a non-projection request in the page's sidecar — an answer-account projection reads the disclosure account of one request in the sidecar and cannot read another projection; name a declared or host request key in requests",
               "D113"
+          )
+          row (
+              "TreeGridFieldInvalid",
+              "FUARAN226",
+              Severity.Error,
+              "grid '{nodeId}' declares invalid treegrid {field}: {problem} (Phase 3340, D117)",
+              "Phase 3340"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4377,6 +4390,8 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         [ "projection", projection; "steps", string steps; "maxSteps", string maxSteps ]
     | PreEmitDefect.ProjectionAccountSourceInvalid(projection, kind, source) ->
         "ProjectionAccountSourceInvalid", [ "projection", projection; "kind", kind; "source", source ]
+    | PreEmitDefect.TreeGridFieldInvalid(nodeId, field, problem) ->
+        "TreeGridFieldInvalid", [ "nodeId", nodeId; "field", field; "problem", problem ]
     | PreEmitDefect.DrawingManipulationEmpty nodeId -> "DrawingManipulationEmpty", [ "nodeId", nodeId ]
     | PreEmitDefect.DrawingManipulationStateKeyInvalid(nodeId, channel, stateKey, reason) ->
         "DrawingManipulationStateKeyInvalid",
@@ -5696,6 +5711,11 @@ module private GridRules =
                      | _ -> ())
 
                  spec.RowKeyField |> Option.iter (ground "rowKeyField")
+
+                 spec.ParentKeyField
+                 |> Option.iter (fun pk ->
+                     if not (System.String.IsNullOrWhiteSpace pk) then
+                         ground "parentKeyField" pk)
          | _ -> ())
 
         // FUARAN090: `editable: true` only means anything when the
@@ -5767,6 +5787,68 @@ module private GridRules =
 
         spec.WindowStateKey
         |> Option.iter (fun k -> gridOwnStateKeys.Add((nodeIdStr, k)) |> ignore)
+
+        spec.ExpandedStateKey
+        |> Option.iter (fun k -> gridOwnStateKeys.Add((nodeIdStr, k)) |> ignore)
+
+        // FUARAN226 (Phase 3340, D117): hierarchical treegrid field invariants.
+        match spec.ParentKeyField with
+        | Some pk when System.String.IsNullOrWhiteSpace pk ->
+            defects.Add(
+                PreEmitDefect.TreeGridFieldInvalid(
+                    nodeIdStr,
+                    "parentKeyField",
+                    "parentKeyField must be a non-empty column name"
+                )
+            )
+        | Some pk ->
+            match spec.RowKeyField with
+            | None ->
+                defects.Add(
+                    PreEmitDefect.TreeGridFieldInvalid(
+                        nodeIdStr,
+                        "parentKeyField",
+                        sprintf "parentKeyField '%s' requires a non-empty rowKeyField" pk
+                    )
+                )
+            | Some rk when System.String.IsNullOrWhiteSpace rk ->
+                defects.Add(
+                    PreEmitDefect.TreeGridFieldInvalid(
+                        nodeIdStr,
+                        "parentKeyField",
+                        sprintf "parentKeyField '%s' requires a non-empty rowKeyField" pk
+                    )
+                )
+            | Some rk when pk = rk ->
+                defects.Add(
+                    PreEmitDefect.TreeGridFieldInvalid(
+                        nodeIdStr,
+                        "parentKeyField",
+                        sprintf "parentKeyField '%s' must differ from rowKeyField '%s'" pk rk
+                    )
+                )
+            | Some _ -> ()
+        | None -> ()
+
+        match spec.ExpandedStateKey with
+        | Some ek when System.String.IsNullOrWhiteSpace ek ->
+            defects.Add(
+                PreEmitDefect.TreeGridFieldInvalid(
+                    nodeIdStr,
+                    "expandedStateKey",
+                    "expandedStateKey must be a non-empty state key"
+                )
+            )
+        | Some ek when StateKeyPolicy.isHostReserved ek ->
+            defects.Add(
+                PreEmitDefect.TreeGridFieldInvalid(
+                    nodeIdStr,
+                    "expandedStateKey",
+                    sprintf "expandedStateKey '%s' must not use the host-reserved 'host.' prefix" ek
+                )
+            )
+        | Some _
+        | None -> ()
 
         match spec.PageSize, spec.PageStateKey with
         | Some _, None -> defects.Add(PreEmitDefect.PageSizeWithoutPageKey nodeIdStr)

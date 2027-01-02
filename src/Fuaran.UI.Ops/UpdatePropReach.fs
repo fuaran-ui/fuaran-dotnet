@@ -30,7 +30,7 @@ let members: Map<string, Map<string, Reach>> =
             "Chart", Map.ofList [ "Annotations", Reach.Reached; "BinEndField", Reach.Reached; "BrushStateKey", Reach.Reached; "CentreLabel", Reach.Reached; "ColumnField", Reach.Reached; "Curve", Reach.Reached; "DataLabels", Reach.Reached; "Exportable", Reach.Reached; "FacetField", Reach.Reached; "FactField", Reach.Reached; "FunnelBase", Reach.Reached; "GroupField", Reach.Reached; "Handles", Reach.Reached; "Inertia", Reach.Reached; "InnerRadius", Reach.Reached; "Interval", Reach.Reached; "Kind", Reach.Reached; "LegendPosition", Reach.Reached; "Markers", Reach.Reached; "MoverThreshold", Reach.Reached; "Normalized", Reach.Reached; "OnPointClick", Reach.Excluded; "Orientation", Reach.Reached; "OutlierField", Reach.Reached; "PathField", Reach.Reached; "Regions", Reach.Reached; "RowField", Reach.Reached; "Scale", Reach.Reached; "Series", Reach.Reached; "Series2", Reach.Reached; "ShowNavigator", Reach.Reached; "SizeField", Reach.Reached; "SortBy", Reach.Reached; "Source", Reach.Binding; "Stacked", Reach.Reached; "Stages", Reach.Reached; "Steps", Reach.Reached; "Subtitle", Reach.Reached; "Title", Reach.Reached; "ValueFormat", Reach.Reached; "ViewportStateKey", Reach.Reached; "WithheldField", Reach.Reached; "XField", Reach.Reached; "XScale", Reach.Reached; "XTitle", Reach.Reached; "Y2Format", Reach.Reached; "Y2Scale", Reach.Reached; "Y2Title", Reach.Reached; "YFields", Reach.Reached; "YScale", Reach.Reached; "YTitle", Reach.Reached ]
             "CodeBlock", Map.ofList [ "Code", Reach.Reached; "Copyable", Reach.Reached; "HighlightLines", Reach.Reached; "Language", Reach.Reached; "LineNumbers", Reach.Reached ]
             "Custom", Map.ofList [ "ComponentId", Reach.Reached; "ContentHash", Reach.Reached; "ExposedNodeIds", Reach.Reached; "ModuleId", Reach.Reached; "Props", Reach.Reached ]
-            "DataGrid", Map.ofList [ "Columns", Reach.Reached; "DefaultSort", Reach.Reached; "EditOpKey", Reach.Reached; "EditStateKey", Reach.Reached; "Editable", Reach.Reached; "Exportable", Reach.Reached; "KeepRowsTogether", Reach.Reached; "OnRowClick", Reach.Excluded; "PageSize", Reach.Reached; "PageStateKey", Reach.Reached; "Reorderable", Reach.Reached; "RepeatHeader", Reach.Reached; "RowKey", Reach.Excluded; "RowKeyField", Reach.Reached; "RowTotal", Reach.Binding; "SortStateKey", Reach.Reached; "Source", Reach.Binding; "StaticRows", Reach.Reached; "TransferInKey", Reach.Reached; "TransferOutKey", Reach.Reached; "WindowStateKey", Reach.Reached ]
+            "DataGrid", Map.ofList [ "Columns", Reach.Reached; "DefaultSort", Reach.Reached; "EditOpKey", Reach.Reached; "EditStateKey", Reach.Reached; "Editable", Reach.Reached; "ExpandedStateKey", Reach.Reached; "Exportable", Reach.Reached; "KeepRowsTogether", Reach.Reached; "OnRowClick", Reach.Excluded; "PageSize", Reach.Reached; "PageStateKey", Reach.Reached; "ParentKeyField", Reach.Reached; "Reorderable", Reach.Reached; "RepeatHeader", Reach.Reached; "RowKey", Reach.Excluded; "RowKeyField", Reach.Reached; "RowTotal", Reach.Binding; "SortStateKey", Reach.Reached; "Source", Reach.Binding; "StaticRows", Reach.Reached; "TransferInKey", Reach.Reached; "TransferOutKey", Reach.Reached; "WindowStateKey", Reach.Reached ]
             "Disclosure", Map.ofList [ "Children", Reach.Excluded; "DefaultOpen", Reach.Reached; "Heading", Reach.Reached; "OnToggle", Reach.Excluded; "Open", Reach.Binding ]
             "Divider", Map.ofList [ "Label", Reach.Reached; "Orientation", Reach.Reached ]
             "Drawing", Map.ofList [ "Description", Reach.Reached; "Handles", Reach.Reached; "Manipulation", Reach.Reached; "Shapes", Reach.Reached; "Style", Reach.Reached; "Title", Reach.Reached; "ViewBox", Reach.Reached ]
@@ -225,6 +225,11 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryStringOption, v)
             |> Result.map (fun x -> NodeKind.DataGrid { spec with EditStateKey = x })
         )
+    | NodeKind.DataGrid spec, "ExpandedStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryNonHostStateKeyOption, v)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with ExpandedStateKey = x })
+        )
     | NodeKind.DataGrid spec, "PageSize" ->
         Some(
             read.Read(JsonDecode.Coerce.tryPageSizeOption, v)
@@ -234,6 +239,12 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
         Some(
             read.Read(JsonDecode.Coerce.tryStringOption, v)
             |> Result.map (fun x -> NodeKind.DataGrid { spec with PageStateKey = x })
+        )
+    | NodeKind.DataGrid spec, "ParentKeyField" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryNonBlankStringOption, v)
+            |> Result.bind (fun x -> if x.IsSome && (spec.RowKeyField |> Option.forall System.String.IsNullOrWhiteSpace || x = spec.RowKeyField) then Error "DataGrid \u0027parentKeyField\u0027 requires a non-blank \u0027rowKeyField\u0027 and must differ from it" else Ok x)
+            |> Result.map (fun x -> NodeKind.DataGrid { spec with ParentKeyField = x })
         )
     | NodeKind.DataGrid spec, "SortStateKey" ->
         Some(

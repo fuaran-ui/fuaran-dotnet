@@ -2133,6 +2133,20 @@ and GridSpecOf<'row, 'Msg> =
         /// `DataGridSpec.EditOpKey`; omitted on the wire when absent. APPENDED, last,
         /// because the C# veneer constructs this record positionally.
         EditOpKey: string option
+        /// Phase 3340 (D117) — hierarchical expandable multi-column treegrid:
+        /// names the row column pointing at a row's parent's `RowKeyField`.
+        /// Requires `RowKeyField` and must differ from it. Erases to
+        /// `DataGridSpec.ParentKeyField`; omitted on the wire when absent.
+        /// Appended after `EditOpKey` per the positional-constructor rule.
+        ParentKeyField: string option
+        /// Phase 3340 (D117) — the non-`host.` State key holding the JSON
+        /// string array of currently expanded parent row keys on a hierarchical
+        /// `DataGrid`. When present, client renderers emit interactive expand /
+        /// collapse chevrons and `ArrowRight` / `ArrowLeft` keyboard handlers;
+        /// when absent or unset in state, all parent rows render statically
+        /// expanded. Erases to `DataGridSpec.ExpandedStateKey`; omitted on the
+        /// wire when absent. Appended last.
+        ExpandedStateKey: string option
     }
 
 /// §4k Q3.2 — Column carries a typed `Kind`, not a nullable `OnEdit`.

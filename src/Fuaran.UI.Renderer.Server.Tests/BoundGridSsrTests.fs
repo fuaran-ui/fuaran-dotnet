@@ -525,4 +525,101 @@ let tests =
               Expect.equal lblOverride.Label "Saving..." "non-empty string overrides label"
               Expect.equal lblEmpty.Label "Save" "empty string falls back to label"
               Expect.equal lblNonStr.Label "Save" "non-string falls back to label"
+          }
+
+          test
+              "Phase 3340 (D117) — treegrid renders WAI-ARIA role=treegrid, aria-level, aria-expanded on parents only, static-expanded floor, state-seeded collapse, and cycle resilience" {
+              let treeGridJson (expandedPart: string) (ids: string) (parents: string) (names: string) =
+                  sprintf
+                      """{"id":"tg","kind":{"$type":"DataGrid","columns":[{"field":"name","kind":{"$type":"Text"},"label":"Account"},{"field":"amt","kind":{"$type":"Numeric"},"label":"Amount"}]%s,"parentKeyField":"parentId","rowKeyField":"id","source":{"$type":"Transform","pipeline":[],"source":{"columns":{"amt":{"validity":[true,true,true,true,true],"values":[100,60,25,40,10]},"id":{"validity":[true,true,true,true,true],"values":%s},"name":{"validity":[true,true,true,true,true],"values":%s},"parentId":{"validity":[true,true,true,true,true],"values":%s}},"schema":[{"name":"id","type":"string"},{"name":"parentId","type":"string"},{"name":"name","type":"string"},{"name":"amt","type":"int"}]}}}}"""
+                      expandedPart
+                      ids
+                      names
+                      parents
+
+              let node =
+                  decode (
+                      treeGridJson
+                          ",\"expandedStateKey\":\"tg-open\""
+                          """["opex","eng","plat","ops","orphan"]"""
+                          """["","opex","eng","opex","missing-parent"]"""
+                          """["OpEx","Engineering","Platform","Operations","OrphanRow"]"""
+                  )
+
+              // 1. Unseeded static-expanded SSR floor: all 5 rows visible in pre-order
+              let htmlUnseeded = render node
+              Expect.isTrue (contains "role=\"treegrid\"" htmlUnseeded) "table has role=treegrid"
+              Expect.equal (count "role=\"row\"" htmlUnseeded) 5 "all 5 rows visible in static-expanded floor"
+
+              Expect.isTrue
+                  (contains "aria-level=\"1\" aria-expanded=\"true\" tabindex=\"0\"" htmlUnseeded)
+                  "root parent opex at level 1 expanded"
+
+              Expect.isTrue
+                  (contains "aria-level=\"2\" aria-expanded=\"true\" tabindex=\"0\"" htmlUnseeded)
+                  "child parent eng at level 2 expanded"
+
+              Expect.isTrue
+                  (contains
+                      """aria-level="3"><td class="fuaran-grid-cell fuaran-grid-cell-tree-lead"><span class="fuaran-grid-tree-spacer" aria-hidden="true"></span><span>Platform</span>"""
+                      htmlUnseeded)
+                  "leaf plat at level 3 omits aria-expanded and renders spacer"
+
+              Expect.isTrue
+                  (contains
+                      """aria-level="1"><td class="fuaran-grid-cell fuaran-grid-cell-tree-lead"><span class="fuaran-grid-tree-spacer" aria-hidden="true"></span><span>OrphanRow</span>"""
+                      htmlUnseeded)
+                  "orphan row promotes to level 1 leaf"
+
+              Expect.equal
+                  (count """aria-label="Collapse row">▾</button>""" htmlUnseeded)
+                  2
+                  "two expanded parent chevrons"
+
+              // 2. State-seeded collapse: only opex open -> eng & ops visible (eng collapsed so plat hidden!)
+              let sourcesOpexOnly =
+                  { BindingResolver.empty with
+                      State = Map.ofList [ "tg-open", box [ "opex" ] ] }
+
+              let htmlPartial = Render.render sourcesOpexOnly node
+              Expect.equal (count "role=\"row\"" htmlPartial) 4 "plat hidden when eng collapsed"
+
+              Expect.isFalse
+                  (contains "<span>Platform</span>" htmlPartial)
+                  "grandchild Platform omitted when parent collapsed"
+
+              Expect.isTrue
+                  (contains "aria-level=\"2\" aria-expanded=\"false\" tabindex=\"0\"" htmlPartial)
+                  "collapsed parent eng has aria-expanded=false"
+
+              Expect.equal (count """aria-label="Expand row">▸</button>""" htmlPartial) 1 "one collapsed parent chevron"
+
+              // 3. Cycle resilience: self-parent (s -> s) and 2-cycle (a <-> b) with descendant (c -> b)
+              let cyclicNode =
+                  decode (
+                      treeGridJson
+                          ""
+                          """["s","a","b","c","r"]"""
+                          """["s","b","a","b",""]"""
+                          """["SelfCycle","CycleA","CycleB","ChildOfB","PlainRoot"]"""
+                  )
+
+              let htmlCyclic = render cyclicNode
+
+              Expect.equal
+                  (count "role=\"row\"" htmlCyclic)
+                  5
+                  "cycle-safe flattening terminates and preserves all 5 rows"
+
+              Expect.isTrue (contains "<span>ChildOfB</span>" htmlCyclic) "descendant of cycle member remains rendered"
+
+              Expect.isFalse
+                  (contains "fuaran-grid-tree-toggle" htmlCyclic)
+                  "no toggle button emitted when expandedStateKey is omitted"
+
+              // 4. Flat DataGrid control: zero treegrid attributes or classes
+              let flatHtml = render (decode (gridJson "" spendSource))
+              Expect.isFalse (contains "treegrid" flatHtml) "flat DataGrid omits role=treegrid"
+              Expect.isFalse (contains "aria-level" flatHtml) "flat DataGrid omits aria-level"
+              Expect.isFalse (contains "fuaran-grid-cell-tree-lead" flatHtml) "flat DataGrid omits tree-lead class"
           } ]

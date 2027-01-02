@@ -318,6 +318,22 @@ let private written: (string * string * Rule option) list =
                 "transferInKey"
                 "transferOutKey"
                 "windowStateKey" ]
+          [ "DataGrid",
+            "parentKeyField",
+            Some
+                { Reader = "NonBlankStringOption"
+                  Assign = None
+                  Refuse =
+                    Some(
+                        "x.IsSome && (spec.RowKeyField |> Option.forall System.String.IsNullOrWhiteSpace || x = spec.RowKeyField)",
+                        "DataGrid 'parentKeyField' requires a non-blank 'rowKeyField' and must differ from it"
+                    ) }
+            "DataGrid",
+            "expandedStateKey",
+            Some
+                { Reader = "NonHostStateKeyOption"
+                  Assign = None
+                  Refuse = None } ]
           rule "DataGrid" "pageSize" "PageSizeOption" None
           plain "Drawing" [ "description"; "title" ]
           plain "Embed" [ "aspectRatio"; "permissions" ]

@@ -2479,15 +2479,20 @@ let private walkTree<'Msg>
             // string the renderer READS (`readWindowDescriptor`) and WRITES as
             // the viewport moves.
             g.WindowStateKey |> Option.iter (noteStateRead inUses)
+            // Phase 3340 (D117) — treegrid disclosure state key: read for open
+            // parent keys and written by client chevron / ArrowRight / ArrowLeft.
+            g.ExpandedStateKey |> Option.iter (noteStateRead inUses)
 
             if analysis then
-                // The write side of the same three slots: a header click writes
-                // the sort descriptor, the pager writes the page descriptor, and
+                // The write side of the same slots: a header click writes
+                // the sort descriptor, the pager writes the page descriptor,
+                // the treegrid toggle writes the expanded row keys, and
                 // an edited cell commits to `editStateKey` — or, absent one, back
                 // to a directly-State-bound `source` (Phase 663).
                 g.SortStateKey |> Option.iter (addStateWrite readerId)
                 g.PageStateKey |> Option.iter (addStateWrite readerId)
                 g.WindowStateKey |> Option.iter (addStateWrite readerId)
+                g.ExpandedStateKey |> Option.iter (addStateWrite readerId)
                 g.EditStateKey |> Option.iter (fun k -> stateWriteKeys.Add k |> ignore)
 
                 if g.Editable && g.EditStateKey.IsNone then

@@ -1269,6 +1269,16 @@ which is a different gate with a different remedy (merge two near-synonyms; do n
 
 ---
 
+## Phase 3340 charter walk — hierarchical expandable multi-column `DataGrid` (`parentKeyField` and `expandedStateKey` on `DataGridSpec`, §2.1 field additions, `D117`, RULED 2027-01-02)
+
+- **Scope:** Additive optional wire-survivable spec-record fields (`parentKeyField: string option` and `expandedStateKey: string option`, both omitted on the wire when `None`) on `DataGridSpec` under the Phase 860 grid-behaviour state-key law (`D117`). Zero new top-level `NodeKind` discriminators (the 45-kind top-level choice set does not move); no wire-profile step (§15.4 optional-field exemption). Pre-existing flat `DataGrid` documents encode and render 100% byte-identically.
+- **§1.1 Demand:** Multi-column hierarchical roll-up tables (organisational budgets, category/subcategory breakdowns, hierarchical trace and task ledgers) requiring aligned multi-column cells (`Numeric`, `Date`, `TonedPill`, `Progress`, `Button`), column sorting, pagination, and interactive WAI-ARIA `role="treegrid"` branch expansion/collapse with a deterministic static-expanded SSR floor.
+- **§1.2 Irreducibility:** Single-column `NodeKind.Tree` (Phase 1120) carries recursive literal `TreeItem` labels rather than tabular row feeds and aligned typed columns (`ColumnErased`), while nested `Disclosure` compositions forfeit `<table>` column alignment, `<th scope="col">` headers, sorting, and WAI-ARIA `role="treegrid"` (`aria-level` / `aria-expanded`) semantics. Extending `DataGridSpec` at the §2.1 field tier reuses the grid's bound row pipeline, column formatters, and state-key discipline without adding a near-synonym `TreeDataGrid` top-level kind.
+- **§1.3 Cost:** Two optional `TStr` fields on `DataGridSpec`, wire-decode and Draft 2020-12 `schema.json` invariants plus pre-emit defect `FUARAN226` (refusing blank `parentKeyField` / `expandedStateKey`, `parentKeyField` without `rowKeyField`, `parentKeyField = rowKeyField`, and `host.`-prefixed `expandedStateKey`), `BindingWalk` state read/write and `BindingReadSet` column-read attribution, deterministic O(N) cycle-safe hierarchy flattening across all five conformant hosts (`.NET`, TypeScript, Python, Go, Rust), logical-property `aria-level` lead-cell indentation and `.fuaran-grid-tree-toggle` / `.fuaran-grid-tree-spacer` mechanics synced across all five CSS copies, interactive chevron + `ArrowRight`/`ArrowLeft` keyboard expand/collapse on `.NET`/Fable and TypeScript clients (with external AG Grid Community adapter declining delegation when `parentKeyField` is present), and §11 corpus vectors (`nodes/datagrid-treegrid-1.json`, five `reject/reject-datagrid-treegrid-*.json` vectors, `apply/update-prop-reach-apply.json`, `render-fidelity.json`).
+- **§3 Confusion delta (named for evaluation):** Clear boundary against `NodeKind.Tree`: `Tree` renders a single-column navigational outline of recursive `TreeItem` items (`role="tree"`), whereas `DataGrid` with `parentKeyField` renders a multi-column data table over a flat row source keyed by `rowKeyField` and `parentKeyField` (`role="treegrid"`). Both share the identical `expandedStateKey` State-slot contract (JSON array of open row-key strings).
+
+---
+
 ## See also
 
 - [`STABILITY.md`](../STABILITY.md) – version-bump classification of a kind change (this charter governs

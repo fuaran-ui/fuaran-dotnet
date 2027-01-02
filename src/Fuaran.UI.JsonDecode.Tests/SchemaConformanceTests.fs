@@ -179,6 +179,11 @@ let private schemaInexpressibleRejects: Set<string> =
           "reject-3077-drawing-handles-same-axis-state-key"
           "reject-3077-drawing-handles-duplicate-state-key"
           "reject-3077-drawing-handles-cross-slot-state-key"
+          // Phase 3340 (D117) — `parentKeyField` differing from `rowKeyField` is a
+          // cross-sibling value inequality Draft 2020-12 cannot state (its four sibling
+          // rejects — missing `rowKeyField`, blank `parentKeyField`, blank `expandedStateKey`,
+          // and `host.`-prefixed `expandedStateKey` — ARE schema-expressed and schema-rejected).
+          "reject-datagrid-treegrid-same-parent-row-key"
           "reject-daterange-unordered"
           // Phase 2591 — a name unique across a list of records: `uniqueItems` compares whole
           // items, and two citations with one name differ in their references.

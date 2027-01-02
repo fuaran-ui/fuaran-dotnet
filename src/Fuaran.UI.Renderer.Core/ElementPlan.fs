@@ -4158,6 +4158,28 @@ module VisPlan =
                 let rows =
                     resolvedRows |> GridModel.sortRowsByDescriptor spec.Columns sortDescriptor
 
+                let rowKeyOf: (Row -> string) option =
+                    match spec.RowKey, spec.RowKeyField with
+                    | Some key, _ -> Some key
+                    | None, Some field -> Some(fun row -> BindingResolver.projectRowFieldString row field)
+                    | None, None -> None
+
+                let treeExpandedOverride =
+                    BindingResolver.readTreeGridExpandedOverride pc.Sources spec.ExpandedStateKey
+
+                let treeRowsOpt: GridModel.TreeGridRow<Row> list option =
+                    match spec.ParentKeyField with
+                    | Some pk ->
+                        let keyFn = rowKeyOf |> Option.defaultValue (fun _ -> "")
+                        let visible, _ = GridModel.flattenTreeRows keyFn pk treeExpandedOverride rows
+                        Some visible
+                    | None -> None
+
+                let rows =
+                    match treeRowsOpt with
+                    | Some trs -> trs |> List.map _.Item
+                    | None -> rows
+
                 let refreshMarked =
                     RefreshPlan.cellMarker
                         (RefreshPlan.forBinding policy pc.Sources spec.Source |> Option.flatten)
@@ -4206,11 +4228,15 @@ module VisPlan =
                 match presented, state |> Option.bind _.OnEmpty with
                 | [], Some emptyNode -> pc.Child emptyNode
                 | _ ->
-                    let rowKeyOf: (Row -> string) option =
-                        match spec.RowKey, spec.RowKeyField with
-                        | Some key, _ -> Some key
-                        | None, Some field -> Some(fun row -> BindingResolver.projectRowFieldString row field)
-                        | None, None -> None
+                    let presentedTreeRows: GridModel.TreeGridRow<Row>[] option =
+                        treeRowsOpt
+                        |> Option.map (fun trs ->
+                            let count = List.length trs
+
+                            trs
+                            |> List.skip (min count rowOffset)
+                            |> List.truncate (List.length presented)
+                            |> List.toArray)
 
                     let usableKey (k: string) = k <> "" && k <> "<closure>"
 
@@ -4265,6 +4291,11 @@ module VisPlan =
                             | Some sel, Some keyOf -> keyOf row = sel
                             | _ -> false
 
+                        let treeRow =
+                            match presentedTreeRows with
+                            | Some arr when rowIndex < arr.Length -> Some arr[rowIndex]
+                            | _ -> None
+
                         let rowLabel =
                             match rowLabels with
                             | Some labels when rowIndex < labels.Length -> labels[rowIndex]
@@ -4272,26 +4303,55 @@ module VisPlan =
 
                         let cells =
                             [ for columnIndex, col in List.indexed spec.Columns ->
+                                  let isTreeLead = treeRow.IsSome && columnIndex = 0
+
+                                  let cellClass =
+                                      match isTreeLead, refreshMarked row col.Field with
+                                      | true, true ->
+                                          "fuaran-grid-cell "
+                                          + Css.Class.GridCellTreeLead
+                                          + " "
+                                          + RefreshPlan.ChangedCellClass
+                                      | true, false -> "fuaran-grid-cell " + Css.Class.GridCellTreeLead
+                                      | false, true -> "fuaran-grid-cell " + RefreshPlan.ChangedCellClass
+                                      | false, false -> "fuaran-grid-cell"
+
+                                  let leadPrefix =
+                                      match treeRow, spec.ExpandedStateKey with
+                                      | Some tr, Some _ when columnIndex = 0 ->
+                                          if tr.HasChildren then
+                                              [ Plan.element
+                                                    "button"
+                                                    [ Prop.Attr("class", Css.Class.GridTreeToggle)
+                                                      Prop.Attr("type", "button")
+                                                      Prop.Attr(
+                                                          "aria-label",
+                                                          if tr.IsExpanded then "Collapse row" else "Expand row"
+                                                      ) ]
+                                                    (Content.Text(if tr.IsExpanded then "\u25BE" else "\u25B8")) ]
+                                          else
+                                              [ Plan.element
+                                                    "span"
+                                                    [ Prop.Attr("class", Css.Class.GridTreeSpacer)
+                                                      Prop.Attr("aria-hidden", "true") ]
+                                                    Content.Empty ]
+                                      | _ -> []
+
                                   Plan.Element
                                       { Tag = "td"
                                         Key = Some(columnKey columnIndex col)
-                                        Props =
-                                          [ Prop.Attr(
-                                                "class",
-                                                if refreshMarked row col.Field then
-                                                    "fuaran-grid-cell " + RefreshPlan.ChangedCellClass
-                                                else
-                                                    "fuaran-grid-cell"
-                                            ) ]
+                                        Props = [ Prop.Attr("class", cellClass) ]
                                         Content =
-                                          Content.Children
-                                              [ boundCell
-                                                    pc
-                                                    (sprintf "%s-r%d-c%d" pc.NodeId rowIndex columnIndex)
-                                                    col
-                                                    columnIndex
-                                                    rowLabel
-                                                    row ] } ]
+                                          Content.Children(
+                                              leadPrefix
+                                              @ [ boundCell
+                                                      pc
+                                                      (sprintf "%s-r%d-c%d" pc.NodeId rowIndex columnIndex)
+                                                      col
+                                                      columnIndex
+                                                      rowLabel
+                                                      row ]
+                                          ) } ]
 
                         Plan.Element
                             { Tag = "tr"
@@ -4307,6 +4367,17 @@ module VisPlan =
                                   )
                                   match GridModel.windowRowIndex window rowIndex with
                                   | Some index -> Prop.Attr("aria-rowindex", string index)
+                                  | None -> ()
+                                  match treeRow with
+                                  | Some tr ->
+                                      Prop.Attr("role", "row")
+                                      Prop.Attr("aria-level", string tr.Level)
+
+                                      if tr.HasChildren then
+                                          Prop.Attr("aria-expanded", if tr.IsExpanded then "true" else "false")
+
+                                      if spec.ExpandedStateKey.IsSome && tr.HasChildren then
+                                          Prop.Attr("tabindex", "0")
                                   | None -> () ]
                               Content = Content.Children cells }
 
@@ -4320,7 +4391,9 @@ module VisPlan =
                               )
                               match GridModel.windowRowCount window with
                               | Some count -> Prop.Attr("aria-rowcount", string count)
-                              | None -> () ]
+                              | None -> ()
+                              if spec.ParentKeyField.IsSome then
+                                  Prop.Attr("role", "treegrid") ]
                             (Content.Children
                                 [ Plan.element
                                       "thead"

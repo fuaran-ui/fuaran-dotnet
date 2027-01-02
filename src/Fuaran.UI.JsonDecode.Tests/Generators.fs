@@ -1058,11 +1058,20 @@ let private genGridSpec: Gen<GridSpec<obj>> =
         // than only the absent one the fixtures already pin.
         let! keepRowsTogether = genBool
         let! repeatHeader = genBool
+        let! isTreeGrid = genBool
+        let! hasExpandedKey = genBool
 
         return
             { Defaults.dataGrid with
                 Source = Binding.Static(Some Seq.empty)
                 RowKey = Some(fun _ -> "<rowkey>")
+                RowKeyField = if isTreeGrid then Some "id" else None
+                ParentKeyField = if isTreeGrid then Some "parentId" else None
+                ExpandedStateKey =
+                    if isTreeGrid && hasExpandedKey then
+                        Some "tree-expanded"
+                    else
+                        None
                 Columns = columns
                 Editable = editable
                 KeepRowsTogether = keepRowsTogether

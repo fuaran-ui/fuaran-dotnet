@@ -659,7 +659,7 @@ let private buildColumnDef<'Msg>
 /// Once-per-instance comes from AG Grid itself: `onGridReady` is raised when the
 /// grid API becomes available and not again for the life of that grid, so a
 /// re-render with fresh props does not re-enter the host's hook.
-let renderGridWithReady<'Msg>
+let private renderGridWithReadyCore<'Msg>
     (onReady: (obj -> unit) option)
     (spec: GridSpec<'Msg>)
     (context: VisAdapter.VisualisationContext<'Msg>)
@@ -931,6 +931,19 @@ let renderGridWithReady<'Msg>
                 )
 
             Some(ReactInterop.createComponent (box renderLazyAgGrid) (box { GridProps = gridProps }))
+
+let renderGridWithReady<'Msg>
+    (onReady: (obj -> unit) option)
+    (spec: GridSpec<'Msg>)
+    (context: VisAdapter.VisualisationContext<'Msg>)
+    : RenderedElement option =
+    // Phase 3340 (D117) — AG Grid Community carries no treeData row model;
+    // return `None` when `parentKeyField` is declared so `Render.DataViz`
+    // renders the first-party WAI-ARIA `role="treegrid"` table directly.
+    if spec.ParentKeyField.IsSome then
+        None
+    else
+        renderGridWithReadyCore onReady spec context
 
 /// `renderGridWithReady` with no ready hook — the shape every caller had before
 /// Phase 1594, kept so the addition is additive rather than a signature change.

@@ -7945,3 +7945,136 @@ let mainLandmarkRuleTests =
 
               Expect.isEmpty (codesOf tree) "Mount cleanly coexists with outer Main"
           } ]
+
+[<Tests>]
+let treeGridTests =
+    let embeddedTreeSource =
+        let table: Fuaran.Core.Table =
+            { Schema =
+                [ Fuaran.Core.Field.create "id" Fuaran.Core.ColumnType.StringType
+                  Fuaran.Core.Field.create "parentId" Fuaran.Core.ColumnType.StringType
+                  Fuaran.Core.Field.create "account" Fuaran.Core.ColumnType.StringType ]
+              Columns =
+                [ Fuaran.Core.Column.ofStrs "id" (Fuaran.Core.Vector.ofList [ "root"; "child" ]) Fuaran.Core.AllValid
+                  Fuaran.Core.Column.ofStrs "parentId" (Fuaran.Core.Vector.ofList [ ""; "root" ]) Fuaran.Core.AllValid
+                  Fuaran.Core.Column.ofStrs
+                      "account"
+                      (Fuaran.Core.Vector.ofList [ "Root"; "Child" ])
+                      Fuaran.Core.AllValid ] }
+
+        Binding.Transform(TransformSource.Data(Fuaran.Core.Embedded table), [], None)
+
+    let mkTreeGrid (id: string) (spec: DataGridSpec<unit>) : Node<unit> =
+        { Generated.mkDataGrid id spec.Columns spec.Source with
+            Kind = NodeKind.DataGrid spec }
+
+    let codesOf (tree: Node<unit>) =
+        match PreEmitValidate.validate tree with
+        | Ok() -> []
+        | Error ds -> ds |> List.map (PreEmitValidate.findingOf >> _.Code)
+
+    testList
+        "Phase 3340 (D117) — hierarchical expandable DataGrid treegrid validation"
+        [ test "well-formed treegrid with grounded parentKeyField and non-host expandedStateKey is clean" {
+              let g =
+                  mkTreeGrid
+                      "accounts-tree"
+                      { Defaults.dataGrid with
+                          Source = embeddedTreeSource
+                          RowKeyField = Some "id"
+                          ParentKeyField = Some "parentId"
+                          ExpandedStateKey = Some "accounts-open"
+                          Columns =
+                              [ { Defaults.columnErased with
+                                    Label = "Account"
+                                    Field = Some "account" } ] }
+
+              Expect.isEmpty (codesOf g) "grounded treegrid raises zero pre-emit defects"
+          }
+
+          test "FUARAN226 fires on blank parentKeyField, missing/blank rowKeyField, and parentKeyField = rowKeyField" {
+              let baseCol =
+                  [ { Defaults.columnErased with
+                        Label = "Account"
+                        Field = Some "account" } ]
+
+              let blankParent =
+                  mkTreeGrid
+                      "g-blank-pk"
+                      { Defaults.dataGrid with
+                          Source = embeddedTreeSource
+                          RowKeyField = Some "id"
+                          ParentKeyField = Some "  "
+                          Columns = baseCol }
+
+              let missingRowKey =
+                  mkTreeGrid
+                      "g-no-rk"
+                      { Defaults.dataGrid with
+                          Source = embeddedTreeSource
+                          RowKey = Some(fun _ -> "k")
+                          ParentKeyField = Some "parentId"
+                          Columns = baseCol }
+
+              let sameKey =
+                  mkTreeGrid
+                      "g-same"
+                      { Defaults.dataGrid with
+                          Source = embeddedTreeSource
+                          RowKeyField = Some "id"
+                          ParentKeyField = Some "id"
+                          Columns = baseCol }
+
+              Expect.contains (codesOf blankParent) "FUARAN226" "blank parentKeyField -> FUARAN226"
+              Expect.contains (codesOf missingRowKey) "FUARAN226" "parentKeyField without rowKeyField -> FUARAN226"
+              Expect.contains (codesOf sameKey) "FUARAN226" "parentKeyField = rowKeyField -> FUARAN226"
+          }
+
+          test
+              "FUARAN226 and FUARAN149 fire on host.-prefixed expandedStateKey, and FUARAN226 on blank expandedStateKey" {
+              let baseCol =
+                  [ { Defaults.columnErased with
+                        Label = "Account"
+                        Field = Some "account" } ]
+
+              let blankExp =
+                  mkTreeGrid
+                      "g-blank-exp"
+                      { Defaults.dataGrid with
+                          Source = embeddedTreeSource
+                          RowKeyField = Some "id"
+                          ParentKeyField = Some "parentId"
+                          ExpandedStateKey = Some ""
+                          Columns = baseCol }
+
+              let hostExp =
+                  mkTreeGrid
+                      "g-host-exp"
+                      { Defaults.dataGrid with
+                          Source = embeddedTreeSource
+                          RowKeyField = Some "id"
+                          ParentKeyField = Some "parentId"
+                          ExpandedStateKey = Some "host.accounts"
+                          Columns = baseCol }
+
+              Expect.contains (codesOf blankExp) "FUARAN226" "blank expandedStateKey -> FUARAN226"
+              let hostCodes = codesOf hostExp
+              Expect.contains hostCodes "FUARAN226" "host. expandedStateKey -> FUARAN226"
+              Expect.contains hostCodes "FUARAN149" "host. expandedStateKey -> FUARAN149"
+          }
+
+          test "FUARAN114 grounds parentKeyField against the grid source schema" {
+              let ungrounded =
+                  mkTreeGrid
+                      "g-ungrounded-pk"
+                      { Defaults.dataGrid with
+                          Source = embeddedTreeSource
+                          RowKeyField = Some "id"
+                          ParentKeyField = Some "noSuchParentCol"
+                          Columns =
+                              [ { Defaults.columnErased with
+                                    Label = "Account"
+                                    Field = Some "account" } ] }
+
+              Expect.contains (codesOf ungrounded) "FUARAN114" "ungrounded parentKeyField -> FUARAN114"
+          } ]

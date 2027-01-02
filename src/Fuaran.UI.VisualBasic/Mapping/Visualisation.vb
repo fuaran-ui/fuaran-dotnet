@@ -129,7 +129,9 @@ Friend Module VisualisationMapping
                 .Reorderable = AttrBool(el, "reorderable"),
                 .RowKeyField = OptStr(el, "row-key-field"),
                 .WindowStateKey = OptStr(el, "window-state-key"),
-                .RowTotal = OptIntBinding(el, "row-total")})
+                .RowTotal = OptIntBinding(el, "row-total"),
+                .ParentKeyField = OptStr(el, "parent-key-field"),
+                .ExpandedStateKey = OptStr(el, "expanded-state-key")})
     End Sub
 
     ''' fuaran#665 — the required ToRow projection for XML-authored grids, whose row

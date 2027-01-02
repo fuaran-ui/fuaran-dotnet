@@ -1560,6 +1560,14 @@ pipeline projection '{projection}' declares {steps} steps, over the limit of {ma
 {kind} projection '{projection}' reads '{source}', which is not a non-projection request in the page's sidecar — an answer-account projection reads the disclosure account of one request in the sidecar and cannot read another projection; name a declared or host request key in requests
 ```
 
+#### `FUARAN226` — Error
+
+`TreeGridFieldInvalid` (Phase 3340)
+
+```text
+grid '{nodeId}' declares invalid treegrid {field}: {problem} (Phase 3340, D117)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

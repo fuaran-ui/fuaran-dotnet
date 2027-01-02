@@ -963,3 +963,194 @@ let moveRow (fromIndex: int) (toIndex: int) (rows: 'a list) : 'a list =
         tryRemoveAt fromIndex rows
         |> Option.bind (fun (item, without) -> tryInsertAt toIndex item without)
         |> Option.defaultValue rows
+
+// ─── Hierarchical expandable DataGrid treegrid (Phase 3340, D117) ────────────
+
+/// One visible flattened row in a hierarchical `DataGrid` (`parentKeyField` present),
+/// carrying its 1-based WAI-ARIA `aria-level`, whether it owns any child rows in the
+/// full sorted row set (`HasChildren` — controls `aria-expanded` emission), and whether
+/// its children are currently expanded (`IsExpanded`).
+type TreeGridRow<'a> =
+    { Item: 'a
+      RowKey: string
+      Level: int
+      HasChildren: bool
+      IsExpanded: bool }
+
+/// Flatten `items` into visible pre-order `TreeGridRow<'a>` records alongside the full
+/// ordered list of distinct non-empty parent row keys (`allParentKeys`).
+///
+/// Cycle safety & orphan resilience (WIRE_FORMAT §3.6, D117):
+///   1. Map each usable (`<> ""` and `<> "<closure>"`) row key `k_i` to its FIRST index
+///      in `0 .. N - 1` (`keyToFirstIndex`).
+///   2. `rawParent[i] = keyToFirstIndex.TryFind p_i` when `p_i` is usable (so orphan
+///      parent keys not matching any row's key resolve to `None` and promote to level-1 roots).
+///   3. Walk `rawParent` from `i` for at most `N` steps; if the walk reaches `i`, `i`
+///      lies on a cycle (`self-parent` or multi-node cycle) and `effectiveParent[i]` is
+///      severed to `None` (promoting every cycle member to a level-1 root while keeping
+///      any non-cycle descendants attached beneath it).
+///   4. When `expandedOverride` is `Some openSet` (`expandedStateKey` declared AND
+///      present in `State`), `isExpanded[i] = hasChildren[i] && Set.contains k_i openSet`;
+///      when `expandedOverride` is `None` (`expandedStateKey` absent OR unset in `State`),
+///      `isExpanded[i] = hasChildren[i]` (deterministic static-expanded SSR floor).
+let flattenTreeRowsOn
+    (rowOf: 'a -> Row)
+    (keyOf: Row -> string)
+    (parentKeyField: string)
+    (expandedOverride: Set<string> option)
+    (items: 'a list)
+    : TreeGridRow<'a> list * string list =
+    let arr = List.toArray items
+    let n = arr.Length
+
+    if n = 0 then
+        [], []
+    else
+        let usableKey (k: string) = k <> "" && k <> "<closure>"
+
+        let keys: string[] = Array.zeroCreate n
+        let parentKeys: string[] = Array.zeroCreate n
+        let mutable keyToFirstIndex: Map<string, int> = Map.empty
+
+        for i = 0 to n - 1 do
+            let r = rowOf arr[i]
+            let k = keyOf r
+            let pk = Fuaran.UI.HostPrelude.RowProjection.string_ r parentKeyField
+
+            keys[i] <- k
+            parentKeys[i] <- pk
+
+            if usableKey k && not (Map.containsKey k keyToFirstIndex) then
+                keyToFirstIndex <- Map.add k i keyToFirstIndex
+
+        let rawParent: int option[] = Array.zeroCreate n
+
+        for i = 0 to n - 1 do
+            let pk = parentKeys[i]
+
+            rawParent[i] <-
+                if usableKey pk then
+                    Map.tryFind pk keyToFirstIndex
+                else
+                    None
+
+        let effectiveParent: int option[] = Array.zeroCreate n
+
+        for i = 0 to n - 1 do
+            let mutable curr = rawParent[i]
+            let mutable steps = 0
+            let mutable onCycle = false
+
+            while curr.IsSome && not onCycle && steps <= n do
+                let idx = curr.Value
+
+                if idx = i then
+                    onCycle <- true
+                else
+                    curr <- rawParent[idx]
+                    steps <- steps + 1
+
+            effectiveParent[i] <- if onCycle then None else rawParent[i]
+
+        let childrenBuckets: ResizeArray<int>[] = Array.init n (fun _ -> ResizeArray<int>())
+        let roots = ResizeArray<int>()
+
+        for i = 0 to n - 1 do
+            match effectiveParent[i] with
+            | Some pIdx -> childrenBuckets[pIdx].Add i
+            | None -> roots.Add i
+
+        let hasChildren: bool[] = Array.init n (fun i -> childrenBuckets[i].Count > 0)
+
+        let isExpanded: bool[] =
+            Array.init n (fun i ->
+                if not hasChildren[i] then
+                    false
+                else
+                    match expandedOverride with
+                    | Some openSet -> usableKey keys[i] && Set.contains keys[i] openSet
+                    | None -> true)
+
+        let allParentsAcc = ResizeArray<string>()
+        let mutable seenParents: Set<string> = Set.empty
+
+        let rec collectParents (idx: int) =
+            if hasChildren[idx] then
+                let k = keys[idx]
+
+                if usableKey k && not (Set.contains k seenParents) then
+                    seenParents <- Set.add k seenParents
+                    allParentsAcc.Add k
+
+                let kids = childrenBuckets[idx]
+                let m = kids.Count
+
+                for c = 0 to m - 1 do
+                    collectParents kids[c]
+
+        let rootCount = roots.Count
+
+        for r = 0 to rootCount - 1 do
+            collectParents roots[r]
+
+        let visibleAcc = ResizeArray<TreeGridRow<'a>>()
+
+        let rec emitVisible (idx: int) (level: int) =
+            visibleAcc.Add
+                { Item = arr[idx]
+                  RowKey = keys[idx]
+                  Level = level
+                  HasChildren = hasChildren[idx]
+                  IsExpanded = isExpanded[idx] }
+
+            if isExpanded[idx] then
+                let kids = childrenBuckets[idx]
+                let m = kids.Count
+
+                for c = 0 to m - 1 do
+                    emitVisible kids[c] (level + 1)
+
+        for r = 0 to rootCount - 1 do
+            emitVisible roots[r] 1
+
+        List.ofSeq visibleAcc, List.ofSeq allParentsAcc
+
+/// Flatten `rows` into visible pre-order `TreeGridRow<Row>` records alongside `allParentKeys`.
+let flattenTreeRows
+    (keyOf: Row -> string)
+    (parentKeyField: string)
+    (expandedOverride: Set<string> option)
+    (rows: Row list)
+    : TreeGridRow<Row> list * string list =
+    flattenTreeRowsOn id keyOf parentKeyField expandedOverride rows
+
+/// Compute the next `JVal` string-array payload for `expandedStateKey` when setting
+/// `rowKey` to `nextOpen` (`true` = expand, `false` = collapse), preserving canonical
+/// pre-order over `allParentKeys`.
+let nextTreeGridExpandedJVal
+    (currentOverride: Set<string> option)
+    (allParentKeys: string list)
+    (rowKey: string)
+    (nextOpen: bool)
+    : JVal =
+    let currentSet =
+        match currentOverride with
+        | Some s -> s
+        | None -> Set.ofList allParentKeys
+
+    let updatedSet =
+        if nextOpen then
+            Set.add rowKey currentSet
+        else
+            Set.remove rowKey currentSet
+
+    let inTreeOrder = allParentKeys |> List.filter (fun k -> Set.contains k updatedSet)
+    let inTreeSet = Set.ofList inTreeOrder
+
+    let extras =
+        updatedSet
+        |> Set.toList
+        |> List.filter (fun k -> not (Set.contains k inTreeSet))
+        |> List.sortWith (fun a b -> System.String.CompareOrdinal(a, b))
+
+    JArr((inTreeOrder @ extras) |> List.map JStr)

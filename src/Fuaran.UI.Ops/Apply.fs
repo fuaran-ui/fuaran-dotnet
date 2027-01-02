@@ -1345,7 +1345,15 @@ let private updateGridTop (field: string) (v: obj) (spec: GridSpec<'Msg>) : Upda
     | "RowKeyField" ->
         wrap (fun v ->
             coerceField JsonDecode.Coerce.tryStringOption v
-            |> Result.map (fun x -> { spec with RowKeyField = x }))
+            |> Result.bind (fun x ->
+                if
+                    spec.ParentKeyField.IsSome
+                    && (x |> Option.forall System.String.IsNullOrWhiteSpace || x = spec.ParentKeyField)
+                then
+                    Error
+                        "DataGrid with 'parentKeyField' requires a non-empty 'rowKeyField' distinct from 'parentKeyField'"
+                else
+                    Ok { spec with RowKeyField = x }))
     // Phase 1473 — the grid's print-break declarations, on `Editable`'s
     // disposition for the same reason the container pair takes `Wrap`'s.
     | "KeepRowsTogether" ->

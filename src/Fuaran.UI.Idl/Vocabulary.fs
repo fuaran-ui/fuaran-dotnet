@@ -3576,7 +3576,14 @@ let visKinds: IdlKind list =
                           Refusal = HostedRefusal.Sentence }
                 ))
             opt "staticRows" (TRecord("StaticRows", []))
-            opt "onRowClick" (handlerOf "Map<string, obj>" "unknown") ] }
+            opt "onRowClick" (handlerOf "Map<string, obj>" "unknown")
+            // Phase 3340 (D117) — hierarchical expandable multi-column treegrid.
+            // `parentKeyField` names the row column pointing at a row's parent's
+            // `rowKeyField`; `expandedStateKey` names the non-`host.` State key
+            // carrying the open parent row keys as a JSON string array. Both are
+            // `opt` (omitted when `None`) so every flat `DataGrid` is byte-identical.
+            opt "parentKeyField" TStr
+            opt "expandedStateKey" TStr ] }
       { Tag = "Chart"
         Category = "Visualisation"
         Annotations = Annotations.Empty
@@ -5047,6 +5054,10 @@ let private docs: (string * string) list =
       "Fixed header and row text for a static read-only grid. Omitted means rows come from `source`."
       "kind-field:DataGrid.onRowClick",
       "An in-process handler called with the clicked row; it travels on the wire only as a `\"<closure>\"` sentinel."
+      "kind-field:DataGrid.parentKeyField",
+      "The row column naming each row's parent's `rowKeyField`, turning the grid into a hierarchical WAI-ARIA `role=\"treegrid\"` with cycle-safe pre-order level derivation and lead-column indentation. Requires `rowKeyField` and must differ from it. Omitted means a flat grid."
+      "kind-field:DataGrid.expandedStateKey",
+      "The State key holding the JSON array of currently expanded parent row keys on a hierarchical `DataGrid`; must not use the reserved `host.` prefix. When present, client renderers emit interactive expand/collapse chevrons and `ArrowRight`/`ArrowLeft` handlers; when absent or unset in state, all parent rows render statically expanded."
       "kind:Disclosure",
       "Layout kind (§4b): a collapsible section with a heading that the reader can expand and collapse."
       "kind-field:Disclosure.children", "The content shown while the section is open."

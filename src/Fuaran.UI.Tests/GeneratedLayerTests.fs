@@ -938,6 +938,14 @@ let generatedLayerTests =
                     // Phase 2107 — the same bound, reached through a `Choose` arm.
                     "reject-confirm-nested-in-choose.json"
                     "reject-confirm-nested.json"
+                    // Phase 3340 (D117) — non-blank / non-`host.` treegrid fields and
+                    // `parentKeyField` requiring and differing from `rowKeyField` are policy
+                    // invariants; the structural IDL decoder checks wire types only.
+                    "reject-datagrid-treegrid-blank-expanded-key.json"
+                    "reject-datagrid-treegrid-blank-parent-key.json"
+                    "reject-datagrid-treegrid-host-expanded-key.json"
+                    "reject-datagrid-treegrid-no-row-key.json"
+                    "reject-datagrid-treegrid-same-parent-row-key.json"
                     "reject-daterange-unordered.json"
                     "reject-emptynodeid.json"
                     // Fuaran-UI Phase 1534 — `Binding.Expr`'s two refusals. Both

@@ -331,7 +331,7 @@ let private readPipeline
 // ── what a reading node reads of its row feed ───────────────────────────────
 
 /// A grid's own reads of the rows it shows: every data column's field, a toned
-/// pill's field, and the row key.
+/// pill's field, the row key, and (Phase 3340) a treegrid's parent key.
 let private gridFields (g: DataGridSpec<'Msg>) : string list =
     (g.Columns
      |> List.collect (fun col ->
@@ -340,6 +340,7 @@ let private gridFields (g: DataGridSpec<'Msg>) : string list =
             | CellKindErased.TonedPill(field, _, _) -> [ field ]
             | _ -> [])))
     @ Option.toList g.RowKeyField
+    @ Option.toList g.ParentKeyField
 
 /// Why a grid column's cell is read by a host closure, where it is.
 let private gridClosures (g: DataGridSpec<'Msg>) : string list =

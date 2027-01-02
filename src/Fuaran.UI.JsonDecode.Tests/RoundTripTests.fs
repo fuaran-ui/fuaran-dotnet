@@ -677,4 +677,39 @@ let behindReaderTests =
                   Expect.isSome n.Fallback "decoded"
                   Expect.equal (CanonicalJson.encodeNode n) bytes "preserved byte-for-byte"
                   Expect.equal (n.Fallback |> Option.map _.Id) (Some "envelope-fallback-alt") "the authored subtree"
-              | Error(e: Fuaran.UI.Ops.JsonDecode.DecodeError) -> failtestf "decode: %s at %s" e.Code e.Path) ]
+              | Error(e: Fuaran.UI.Ops.JsonDecode.DecodeError) -> failtestf "decode: %s at %s" e.Code e.Path)
+
+          testCase
+              "Phase 3340 (D117) — treegrid round-trips parentKeyField and expandedStateKey and refuses invalid forms"
+              (fun () ->
+                  let bytes = CanonicalJson.encodeNode Fixtures.datagridTreegrid1
+                  Expect.stringContains bytes "\"parentKeyField\":\"parentId\"" "emits parentKeyField"
+                  Expect.stringContains bytes "\"expandedStateKey\":\"accounts-expanded\"" "emits expandedStateKey"
+
+                  match Fuaran.UI.Ops.JsonDecode.decodeNodeObj bytes with
+                  | Ok(n: Fuaran.UI.Types.Node<obj>) ->
+                      Expect.equal (CanonicalJson.encodeNode n) bytes "round-trips byte-for-byte"
+
+                      match n.Kind with
+                      | Fuaran.UI.Types.NodeKind.DataGrid g ->
+                          Expect.equal g.ParentKeyField (Some "parentId") "decoded parentKeyField"
+                          Expect.equal g.ExpandedStateKey (Some "accounts-expanded") "decoded expandedStateKey"
+
+                          // UpdateProp refuses clearing RowKeyField while ParentKeyField is set
+                          let badClearOp: TreeOp<obj> =
+                              match
+                                  Fuaran.UI.Ops.JsonDecode.decodeOp
+                                      """{"$type":"UpdateProp","path":"RowKeyField","target":"datagrid-treegrid-1","value":""}"""
+                              with
+                              | Ok op -> op
+                              | Error e -> failtestf "decodeOp failed: %s" e.Message
+
+                          match Fuaran.UI.Ops.Apply.apply badClearOp n with
+                          | Error err ->
+                              Expect.equal
+                                  err.Code
+                                  ApplyErrorCode.KindMismatch
+                                  "blanking RowKeyField under ParentKeyField is refused"
+                          | Ok _ -> failtest "expected KindMismatch when blanking RowKeyField on a treegrid"
+                      | _ -> failtest "expected DataGrid"
+                  | Error e -> failtestf "decode failed: %s at %s" e.Code e.Path) ]

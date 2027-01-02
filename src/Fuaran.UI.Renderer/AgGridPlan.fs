@@ -73,6 +73,8 @@ type Behaviour =
     | TransferInKey
     | TransferOutKey
     | Exportable
+    | ParentKeyField
+    | ExpandedStateKey
 
 /// The wire spelling. Used in the adapter's render-time refusal lines and in
 /// the parity test's failure messages, so a reader meeting either is told the
@@ -90,6 +92,8 @@ let name (behaviour: Behaviour) : string =
     | Behaviour.TransferInKey -> "transferInKey"
     | Behaviour.TransferOutKey -> "transferOutKey"
     | Behaviour.Exportable -> "exportable"
+    | Behaviour.ParentKeyField -> "parentKeyField"
+    | Behaviour.ExpandedStateKey -> "expandedStateKey"
 
 /// Every behaviour, in wire-declaration order. The parity test quantifies over
 /// this rather than over a list of its own, so a seventh grid behaviour reaching
@@ -106,7 +110,9 @@ let all: Behaviour list =
       Behaviour.Reorderable
       Behaviour.TransferInKey
       Behaviour.TransferOutKey
-      Behaviour.Exportable ]
+      Behaviour.Exportable
+      Behaviour.ParentKeyField
+      Behaviour.ExpandedStateKey ]
 
 /// What a backend does with one declared field.
 [<RequireQualifiedAccess>]
@@ -256,6 +262,19 @@ let firstPartyDisposition (sources: BindingResolver.BindingSources) (spec: GridS
             Disposition.Honoured
         else
             Disposition.NotDeclared
+    | Behaviour.ParentKeyField ->
+        if spec.ParentKeyField.IsSome then
+            Disposition.Honoured
+        else
+            Disposition.NotDeclared
+    | Behaviour.ExpandedStateKey ->
+        if spec.ExpandedStateKey.IsSome && spec.ParentKeyField.IsSome then
+            Disposition.Honoured
+        elif spec.ExpandedStateKey.IsSome then
+            Disposition.Inert
+                "expandedStateKey requires parentKeyField: a flat grid has no parent rows to expand or collapse"
+        else
+            Disposition.NotDeclared
 
 /// What the AG GRID ADAPTER does with one declared field — the answer this
 /// phase exists to change from "nothing, silently" to this.
@@ -295,11 +314,13 @@ let agDisposition (sources: BindingResolver.BindingSources) (spec: GridSpec<'Msg
         else
             Disposition.NotDeclared
 
-    // Export: the control is renderer-owned chrome around whatever rendered the
-    // grid (see `Render.fs`'s `gridAdapterChrome`), so there is ONE export
-    // implementation and one egress path rather than a second copy inside the
-    // adapter.
-    | Behaviour.Exportable -> firstPartyDisposition sources spec behaviour
+    // Export and hierarchical treegrid: export is renderer-owned chrome around
+    // whatever rendered the grid, and when `parentKeyField` is declared
+    // `AgGridAdapter.renderGridWithReady` returns `None` so the first-party
+    // WAI-ARIA `role="treegrid"` renderer renders the treegrid directly.
+    | Behaviour.Exportable
+    | Behaviour.ParentKeyField
+    | Behaviour.ExpandedStateKey -> firstPartyDisposition sources spec behaviour
 
 /// The disposition for a backend — one entry point so a caller cannot reach
 /// only half the pair.

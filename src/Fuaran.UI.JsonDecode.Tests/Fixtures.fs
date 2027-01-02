@@ -10891,6 +10891,71 @@ let gridRowVaryingActions: Node<obj> =
         ))
         None
 
+/// Phase 3340 (D117) — hierarchical expandable multi-column `DataGrid` treegrid
+/// (`parentKeyField` + `expandedStateKey`) over a 3-level account roll-up plus an
+/// orphan row promoted cleanly to level 1, exercising WAI-ARIA `role="treegrid"`,
+/// `aria-level`, `aria-expanded` on parent rows only, lead-column indentation
+/// and toggle/spacer affordances, and the deterministic static-expanded SSR floor.
+[<NodeFixture "Visualisation/DataGrid (Phase 3340 - hierarchical expandable multi-column treegrid via parentKeyField and expandedStateKey)">]
+let datagridTreegrid1: Node<obj> =
+    let table: Fuaran.Core.Table =
+        { Schema =
+            [ Fuaran.Core.Field.create "id" Fuaran.Core.ColumnType.StringType
+              Fuaran.Core.Field.create "parentId" Fuaran.Core.ColumnType.StringType
+              Fuaran.Core.Field.create "account" Fuaran.Core.ColumnType.StringType
+              Fuaran.Core.Field.create "budget" Fuaran.Core.ColumnType.FloatType
+              Fuaran.Core.Field.create "status" Fuaran.Core.ColumnType.StringType ]
+          Columns =
+            [ Fuaran.Core.Column.ofStrs
+                  "id"
+                  (Fuaran.Core.Vector.ofList [ "opex"; "eng"; "platform"; "ops"; "capex"; "orphan-adj" ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofStrs
+                  "parentId"
+                  (Fuaran.Core.Vector.ofList [ ""; "opex"; "eng"; "opex"; ""; "legacy-root" ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofStrs
+                  "account"
+                  (Fuaran.Core.Vector.ofList
+                      [ "Operating Expenses"
+                        "Engineering"
+                        "Platform Infrastructure"
+                        "Operations"
+                        "Capital Expenditure"
+                        "Unmapped Adjustment" ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofFloats
+                  "budget"
+                  (Fuaran.Core.Vector.ofList [ 950000.0; 600000.0; 250000.0; 350000.0; 400000.0; 15000.0 ])
+                  Fuaran.Core.AllValid
+              Fuaran.Core.Column.ofStrs
+                  "status"
+                  (Fuaran.Core.Vector.ofList [ "on-track"; "on-track"; "review"; "on-track"; "on-track"; "review" ])
+                  Fuaran.Core.AllValid ] }
+
+    node
+        "datagrid-treegrid-1"
+        (NodeKind.DataGrid(
+            { Defaults.dataGrid with
+                Source = Binding.Transform(TransformSource.Data(Fuaran.Core.Embedded table), [], None)
+                RowKeyField = Some "id"
+                ParentKeyField = Some "parentId"
+                ExpandedStateKey = Some "accounts-expanded"
+                Columns =
+                    [ columnKindColumn "Account" (Some "account") CellKindErased.Text
+                      { (columnKindColumn "Budget" (Some "budget") CellKindErased.Numeric) with
+                          Format = CellFormat.Currency("USD", Some 0, None) }
+                      columnKindColumn
+                          "Status"
+                          (Some "status")
+                          (CellKindErased.TonedPill(
+                              "status",
+                              Map [ "on-track", ToneVariant.Success; "review", ToneVariant.Warning ],
+                              ToneVariant.Default
+                          )) ] }
+        ))
+        None
+
 /// Phase 1909 — FUARAN163: the shape emitters were steered into — a Button
 /// column carrying an invented `field: "action"`, which the pipeline does not
 /// produce. The ONE finding is the "drop it" warning; FUARAN114 does not fire,

@@ -571,6 +571,15 @@ module Class =
     let FragmentUnresolvedPlaceholder = "fuaran-fragment-unresolved-placeholder"
 
     [<Literal>]
+    let GridCellTreeLead = "fuaran-grid-cell-tree-lead"
+
+    [<Literal>]
+    let GridTreeSpacer = "fuaran-grid-tree-spacer"
+
+    [<Literal>]
+    let GridTreeToggle = "fuaran-grid-tree-toggle"
+
+    [<Literal>]
     let Image = "fuaran-image"
 
     [<Literal>]

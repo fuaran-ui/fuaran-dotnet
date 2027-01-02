@@ -343,6 +343,16 @@ let private selectValueRule (r: J) : J =
         )
     | _ -> r
 
+let private withDependentRequired (deps: (string * string list) list) (r: J) : J =
+    match r, deps with
+    | _, [] -> r
+    | JObj fields, _ ->
+        JObj(
+            fields
+            @ [ "dependentRequired", JObj(deps |> List.map (fun (k, vs) -> k, JArr(vs |> List.map JStr))) ]
+        )
+    | _ -> r
+
 /// One `$type`-discriminated DU branch (WIRE_FORMAT.md §3). `$type` is pinned
 /// by `const`, so an unrecognised discriminator matches no branch.
 let private duCase (disc: string) (required: string list) (props: (string * J) list) : J =
@@ -2108,7 +2118,7 @@ let private defs: (string * J) list =
       // `sortable` is forbidden at GRID level only: it is a real field one
       // level down on `staticRows`, which is exactly why a model reaches for it
       // here.
-      forbidding
+      (forbidding
           [ "currentPage"
             "page"
             "pageIndex"
@@ -2121,6 +2131,7 @@ let private defs: (string * J) list =
             "export"
             "exportable_csv"
             "downloadable" ]
+       << withDependentRequired [ "parentKeyField", [ "rowKeyField" ] ])
       <| record
           [ "columns"; "source" ]
           [ "columns", arrayOf (ref "ColumnErased")
@@ -2177,6 +2188,13 @@ let private defs: (string * J) list =
                   "direction", enumDef [ "asc"; "desc" ] ]
             "source", binding "hosted"
             "onRowClick", closure
+            // Phase 3340 (D117) — hierarchical expandable multi-column treegrid fields.
+            "parentKeyField", JObj [ "type", JStr "string"; "pattern", JStr "\\S" ]
+            "expandedStateKey",
+            JObj
+                [ "type", JStr "string"
+                  "pattern", JStr "\\S"
+                  "not", JObj [ "pattern", JStr "^host\\." ] ]
             // Phase 393 — the static read-only mode (folded in from the retired `Table`).
             // Phase 801 — plus the optional declarative sort intent. `column` carries
             // `minimum: 0` so the schema rejects a negative header index exactly where
@@ -3934,11 +3952,44 @@ let private filterRecordFields (keepKey: string -> bool) (objFields: (string * J
 
     let rest =
         objFields
-        |> List.filter (fun (k, _) ->
-            k <> "type"
-            && k <> "properties"
-            && k <> "required"
-            && (keepIfElse || (k <> "if" && k <> "else")))
+        |> List.choose (fun (k, v) ->
+            if
+                k = "type"
+                || k = "properties"
+                || k = "required"
+                || (not keepIfElse && (k = "if" || k = "else"))
+            then
+                None
+            elif k = "dependentRequired" then
+                match v with
+                | JObj deps ->
+                    let keptDeps =
+                        deps
+                        |> List.choose (fun (dk, dv) ->
+                            if not (keepKey dk) then
+                                None
+                            else
+                                match dv with
+                                | JArr reqs ->
+                                    let keptReqs =
+                                        reqs
+                                        |> List.choose (function
+                                            | JStr s when keepKey s -> Some(JStr s)
+                                            | _ -> None)
+
+                                    if List.isEmpty keptReqs then
+                                        None
+                                    else
+                                        Some(dk, JArr keptReqs)
+                                | _ -> None)
+
+                    if List.isEmpty keptDeps then
+                        None
+                    else
+                        Some(k, JObj keptDeps)
+                | _ -> None
+            else
+                Some(k, v))
 
     [ "type", JStr "object"; "properties", JObj finalProps ]
     @ (if List.isEmpty finalReq then

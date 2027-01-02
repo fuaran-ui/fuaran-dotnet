@@ -9545,6 +9545,34 @@ let private decodeGridSpec (path: string) (j: Json) : Result<GridSpec<obj>, Deco
             | None -> Ok None
             | Some sJ -> decodeStaticRows (path + ".staticRows") sJ |> Result.map Some
 
+        // Phase 3340 (D117) — hierarchical expandable multi-column treegrid fields.
+        // `parentKeyField` must be a non-blank string, requires a non-blank `rowKeyField`,
+        // and must differ from `rowKeyField`. `expandedStateKey` must be a non-blank
+        // string outside the host-reserved `host.` prefix.
+        let parentKeyFieldR =
+            match tryField fields "parentKeyField" with
+            | None -> Ok None
+            | Some pJ ->
+                requireString (path + ".parentKeyField") pJ
+                |> Result.bind (fun s ->
+                    if String.IsNullOrWhiteSpace s then
+                        wrongType (path + ".parentKeyField") "non-empty JSON string"
+                    else
+                        Ok(Some s))
+
+        let expandedStateKeyR =
+            match tryField fields "expandedStateKey" with
+            | None -> Ok None
+            | Some kJ ->
+                requireString (path + ".expandedStateKey") kJ
+                |> Result.bind (fun key ->
+                    if String.IsNullOrWhiteSpace key then
+                        wrongType (path + ".expandedStateKey") "a non-empty stateKey string"
+                    elif Fuaran.UI.StateKeyPolicy.isHostReserved key then
+                        wrongType (path + ".expandedStateKey") "a stateKey outside the host-reserved 'host.' prefix"
+                    else
+                        Ok(Some key))
+
         match
             columnsR,
             editableR,
@@ -9593,28 +9621,49 @@ let private decodeGridSpec (path: string) (j: Json) : Result<GridSpec<obj>, Deco
                                         windowStateKeyR
                                         |> Result.bind (fun windowStateKey ->
                                             rowTotalR
-                                            |> Result.map (fun rowTotal ->
-                                                { Source = source
-                                                  RowKey = rowKey
-                                                  RowKeyField = rowKeyField
-                                                  SortStateKey = sortStateKey
-                                                  PageSize = pageSize
-                                                  PageStateKey = pageStateKey
-                                                  DefaultSort = defaultSort
-                                                  EditStateKey = editStateKey
-                                                  Columns = columns
-                                                  OnRowClick = onRowClick
-                                                  Editable = editable
-                                                  EditOpKey = editOpKey
-                                                  Reorderable = reorderable
-                                                  TransferInKey = transferInKey
-                                                  TransferOutKey = transferOutKey
-                                                  KeepRowsTogether = keepRowsTogether
-                                                  RepeatHeader = repeatHeader
-                                                  Exportable = exportable
-                                                  WindowStateKey = windowStateKey
-                                                  RowTotal = rowTotal
-                                                  StaticRows = staticRows })))))))))
+                                            |> Result.bind (fun rowTotal ->
+                                                parentKeyFieldR
+                                                |> Result.bind (fun parentKeyField ->
+                                                    expandedStateKeyR
+                                                    |> Result.bind (fun expandedStateKey ->
+                                                        match parentKeyField, rowKeyField with
+                                                        | Some _, None ->
+                                                            wrongType
+                                                                (path + ".parentKeyField")
+                                                                "DataGrid 'parentKeyField' requires a non-empty 'rowKeyField'"
+                                                        | Some _, Some rk when String.IsNullOrWhiteSpace rk ->
+                                                            wrongType
+                                                                (path + ".parentKeyField")
+                                                                "DataGrid 'parentKeyField' requires a non-empty 'rowKeyField'"
+                                                        | Some pk, Some rk when pk = rk ->
+                                                            wrongType
+                                                                (path + ".parentKeyField")
+                                                                "DataGrid 'parentKeyField' must differ from 'rowKeyField'"
+                                                        | _ ->
+                                                            Ok
+                                                                { Source = source
+                                                                  RowKey = rowKey
+                                                                  RowKeyField = rowKeyField
+                                                                  SortStateKey = sortStateKey
+                                                                  PageSize = pageSize
+                                                                  PageStateKey = pageStateKey
+                                                                  DefaultSort = defaultSort
+                                                                  EditStateKey = editStateKey
+                                                                  Columns = columns
+                                                                  OnRowClick = onRowClick
+                                                                  Editable = editable
+                                                                  EditOpKey = editOpKey
+                                                                  Reorderable = reorderable
+                                                                  TransferInKey = transferInKey
+                                                                  TransferOutKey = transferOutKey
+                                                                  KeepRowsTogether = keepRowsTogether
+                                                                  RepeatHeader = repeatHeader
+                                                                  Exportable = exportable
+                                                                  WindowStateKey = windowStateKey
+                                                                  RowTotal = rowTotal
+                                                                  StaticRows = staticRows
+                                                                  ParentKeyField = parentKeyField
+                                                                  ExpandedStateKey = expandedStateKey })))))))))))
         | Error e, _, _, _, _, _, _, _, _, _, _, _
         | _, Error e, _, _, _, _, _, _, _, _, _, _
         | _, _, Error e, _, _, _, _, _, _, _, _, _
@@ -12841,6 +12890,32 @@ module Coerce =
     /// string and omits / nulls `None`; `viaJsonOpt` maps a CLR `null` to `None`
     /// and decodes anything else as the string (Phase 191).
     let tryStringOption (v: obj) : Result<string option, DecodeError> = viaJsonOpt requireString v
+
+    /// Phase 3340 (D117) — optional non-blank string (`DataGrid.parentKeyField`).
+    let tryNonBlankStringOption (v: obj) : Result<string option, DecodeError> =
+        viaJsonOpt
+            (fun path j ->
+                requireString path j
+                |> Result.bind (fun s ->
+                    if String.IsNullOrWhiteSpace s then
+                        wrongType path "non-empty JSON string"
+                    else
+                        Ok s))
+            v
+
+    /// Phase 3340 (D117) — optional non-blank state key outside the reserved `host.` prefix (`DataGrid.expandedStateKey`).
+    let tryNonHostStateKeyOption (v: obj) : Result<string option, DecodeError> =
+        viaJsonOpt
+            (fun path j ->
+                requireString path j
+                |> Result.bind (fun key ->
+                    if String.IsNullOrWhiteSpace key then
+                        wrongType path "a non-empty stateKey string"
+                    elif Fuaran.UI.StateKeyPolicy.isHostReserved key then
+                        wrongType path "a stateKey outside the host-reserved 'host.' prefix"
+                    else
+                        Ok key))
+            v
 
     let tryCellFormat (v: obj) : Result<CellFormat, DecodeError> = viaJson decodeCellFormat v
 

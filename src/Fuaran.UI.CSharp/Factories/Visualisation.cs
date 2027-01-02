@@ -218,7 +218,12 @@ public static partial class Fuaran
                 // Phase 2750 — the edit record key, appended last for the same
                 // reason. `null` is the F# `None`: no record is written, the
                 // pre-2750 grid byte for byte.
-                Fs.OptStr(options.EditOpKey))));
+                Fs.OptStr(options.EditOpKey),
+                // Phase 3340 (D117) — hierarchical treegrid parent-key column
+                // and expanded-rows state key, appended last per positional
+                // GridSpecOf construction.
+                Fs.OptStr(options.ParentKeyField),
+                Fs.OptStr(options.ExpandedStateKey))));
 }
 
 /// <summary>A data-grid column. Accessors read the PROJECTED row (fuaran#665 —
@@ -843,4 +848,20 @@ public sealed record DataGridOptions<TRow>
     /// page count and the window a scroll extent; a grid holding its whole set counts its own rows.
     /// </summary>
     public Binding<int>? RowTotal { get; init; }
+
+    /// <summary>
+    /// The row property naming each row's parent's <see cref="RowKeyField"/> (Phase 3340, D117),
+    /// turning the grid into a hierarchical WAI-ARIA <c>role="treegrid"</c> with cycle-safe
+    /// pre-order level derivation and lead-column indentation. Requires <see cref="RowKeyField"/>
+    /// and must differ from it. Leave <c>null</c> (the default) for a flat grid.
+    /// </summary>
+    public string? ParentKeyField { get; init; }
+
+    /// <summary>
+    /// The non-<c>host.</c> State key holding the JSON string array of currently expanded parent
+    /// row keys on a hierarchical <c>DataGrid</c> (Phase 3340, D117). When present, client
+    /// renderers emit interactive expand/collapse chevrons and <c>ArrowRight</c>/<c>ArrowLeft</c>
+    /// keyboard handlers; when absent or unset in state, all parent rows render statically expanded.
+    /// </summary>
+    public string? ExpandedStateKey { get; init; }
 }

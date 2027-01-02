@@ -516,14 +516,16 @@ let publishingAdmittedAndExcludedTests =
                       $"Chart.{field}"
                       (minimalChartWithField frag)
 
-              // DataGrid excluded fields (14)
+              // DataGrid excluded fields (16)
               let gridExcluded =
                   [ "editOpKey", """"editOpKey":"op1" """.Trim()
                     "editStateKey", """"editStateKey":"ed1" """.Trim()
                     "editable", """"editable":true"""
+                    "expandedStateKey", """"expandedStateKey":"tree-open" """.Trim()
                     "onRowClick", """"onRowClick":"<closure>" """.Trim()
                     "pageSize", """"pageSize":25"""
                     "pageStateKey", """"pageStateKey":"pg1" """.Trim()
+                    "parentKeyField", """"parentKeyField":"parent","rowKeyField":"region" """.Trim()
                     "reorderable", """"reorderable":true"""
                     "rowKey", """"rowKey":"<closure>" """.Trim()
                     "rowTotal", """"rowTotal":{"$type":"Query","name":"tot"}"""

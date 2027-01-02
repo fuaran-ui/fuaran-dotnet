@@ -196,6 +196,31 @@ let renderGrid
             let displayed =
                 resolvedRows |> GridModel.sortIndexedByDescriptor spec.Columns sortDescriptor
 
+            let rowKeyOf: (Row -> string) option =
+                match spec.RowKey, spec.RowKeyField with
+                | Some key, _ -> Some key
+                | None, Some field -> Some(fun row -> BindingResolver.projectRowFieldString row field)
+                | None, None -> None
+
+            let treeExpandedOverride =
+                BindingResolver.readTreeGridExpandedOverride ctx.Sources spec.ExpandedStateKey
+
+            let treeRowsOpt, allTreeParentKeys =
+                match spec.ParentKeyField with
+                | Some pk ->
+                    let keyFn = rowKeyOf |> Option.defaultValue (fun _ -> "")
+
+                    let visible, parents =
+                        GridModel.flattenTreeRowsOn snd keyFn pk treeExpandedOverride displayed
+
+                    Some visible, parents
+                | None -> None, []
+
+            let displayed =
+                match treeRowsOpt with
+                | Some trs -> trs |> List.map _.Item
+                | None -> displayed
+
             let rows = displayed |> List.map snd
 
             // Phase 2751 — the cells this refresh's delta names, matched against
@@ -251,24 +276,29 @@ let renderGrid
             | [], Some emptyNode -> renderChild ctx emptyNode
             | _ ->
 
-                // Phase 427 — the default row-click write (the 423/426 archetype for the
-                // Selection channel): a data-bearing grid whose `OnRowClick` is `None` writes the
-                // clicked row to the reactive `SelectionStore` under its own `NodeId`, so every
-                // `Binding.Selection` reader of this grid re-renders with the row — decoded
-                // master-detail with zero host code. A `Some` closure dispatches exactly as
-                // before and never touches the store (closure wins).
-                let rowKeyOf: (Row -> string) option =
-                    match spec.RowKey, spec.RowKeyField with
-                    | Some key, _ -> Some key
-                    | None, Some field -> Some(fun row -> BindingResolver.projectRowFieldString row field)
-                    | None, None -> None
+                let pageTreeRows: GridModel.TreeGridRow<int * Row>[] option =
+                    treeRowsOpt
+                    |> Option.map (fun trs ->
+                        let count = List.length trs
 
-                // Selected-row visual state: compare the current selection (already merged from
-                // the live store by the reactive host) against each row by stable row key. With
-                // no key contract there is no reliable identity — no visual state (the Phase 425
-                // unstable-key validator advice applies). An empty key, or the decoded `RowKey`
-                // placeholder (a `"<closure>"`-constant closure — every row would "match"), is
-                // no identity either.
+                        trs
+                        |> List.skip (min count rowOffset)
+                        |> List.truncate (List.length pageRows)
+                        |> List.toArray)
+
+                let dispatchTreeToggle (targetRowKey: string) (nextOpen: bool) =
+                    match spec.ExpandedStateKey with
+                    | Some expKey when targetRowKey <> "" && targetRowKey <> "<closure>" ->
+                        let nextPayload =
+                            GridModel.nextTreeGridExpandedJVal
+                                treeExpandedOverride
+                                allTreeParentKeys
+                                targetRowKey
+                                nextOpen
+
+                        runSynthesisedAction ctx (Action.SetState(expKey, Some nextPayload, None))
+                    | _ -> ()
+
                 let usableKey (k: string) = k <> "" && k <> "<closure>"
 
                 let selectedKey: string option =
@@ -477,6 +507,8 @@ let renderGrid
                           match GridModel.windowRowCount window with
                           | Some count -> prop.custom ("aria-rowcount", count)
                           | None -> ()
+                          if spec.ParentKeyField.IsSome then
+                              prop.custom ("role", "treegrid")
                           prop.children
                               [ Html.thead
                                     [ Html.tr
@@ -494,6 +526,11 @@ let renderGrid
                                                     | Some sel, Some keyOf -> keyOf row = sel
                                                     | _ -> false
 
+                                                let treeRow =
+                                                    match pageTreeRows with
+                                                    | Some arr when rowIndex < arr.Length -> Some arr[rowIndex]
+                                                    | _ -> None
+
                                                 let rowLabel =
                                                     match rowLabels with
                                                     | Some labels when rowIndex < labels.Length -> labels[rowIndex]
@@ -504,6 +541,40 @@ let renderGrid
                                                 // (unchanged) per-cell body below.
                                                 let bodyCells: RenderedElement list =
                                                     [ for (columnIndex, col) in List.indexed spec.Columns ->
+                                                          let isTreeLead = treeRow.IsSome && columnIndex = 0
+
+                                                          let leadPrefix: RenderedElement list =
+                                                              match treeRow, spec.ExpandedStateKey with
+                                                              | Some tr, Some _ when columnIndex = 0 ->
+                                                                  if tr.HasChildren then
+                                                                      [ Html.button
+                                                                            [ prop.className Css.Class.GridTreeToggle
+                                                                              prop.type' "button"
+                                                                              prop.custom (
+                                                                                  "aria-label",
+                                                                                  if tr.IsExpanded then
+                                                                                      "Collapse row"
+                                                                                  else
+                                                                                      "Expand row"
+                                                                              )
+                                                                              prop.onClick (fun e ->
+                                                                                  e.stopPropagation ()
+
+                                                                                  dispatchTreeToggle
+                                                                                      tr.RowKey
+                                                                                      (not tr.IsExpanded))
+                                                                              prop.text (
+                                                                                  if tr.IsExpanded then
+                                                                                      "\u25BE"
+                                                                                  else
+                                                                                      "\u25B8"
+                                                                              ) ] ]
+                                                                  else
+                                                                      [ Html.span
+                                                                            [ prop.className Css.Class.GridTreeSpacer
+                                                                              prop.custom ("aria-hidden", "true") ] ]
+                                                              | _ -> []
+
                                                           // Editable write-back applies only on the declarative
                                                           // path — a Field-projected Text/Numeric cell with no
                                                           // Value closure (a closure's projection need not
@@ -555,21 +626,34 @@ let renderGrid
                                                                 // Phase 2751 — a cell the refresh delta names. The later
                                                                 // `className` replaces the one above, whose literal stays
                                                                 // where the reconciliation-key scan anchors on it.
-                                                                if refreshMarked row col.Field then
+                                                                if isTreeLead && refreshMarked row col.Field then
+                                                                    prop.className (
+                                                                        "fuaran-grid-cell "
+                                                                        + Css.Class.GridCellTreeLead
+                                                                        + " "
+                                                                        + ElementPlan.RefreshPlan.ChangedCellClass
+                                                                    )
+                                                                elif isTreeLead then
+                                                                    prop.className (
+                                                                        "fuaran-grid-cell " + Css.Class.GridCellTreeLead
+                                                                    )
+                                                                elif refreshMarked row col.Field then
                                                                     prop.className (
                                                                         "fuaran-grid-cell "
                                                                         + ElementPlan.RefreshPlan.ChangedCellClass
                                                                     )
-                                                                prop.children
-                                                                    [ renderGridCell
-                                                                          renderChild
-                                                                          ctx
-                                                                          commit
-                                                                          paste
-                                                                          col
-                                                                          columnIndex
-                                                                          rowLabel
-                                                                          row ] ] ]
+                                                                prop.children (
+                                                                    leadPrefix
+                                                                    @ [ renderGridCell
+                                                                            renderChild
+                                                                            ctx
+                                                                            commit
+                                                                            paste
+                                                                            col
+                                                                            columnIndex
+                                                                            rowLabel
+                                                                            row ]
+                                                                ) ] ]
 
                                                 Html.tr (
                                                     [ // The row's own identity, not its position. This
@@ -602,6 +686,28 @@ let renderGrid
                                                           gridRowSelected (runAction ctx) parentNodeId spec row)
                                                       match GridModel.windowRowIndex window rowIndex with
                                                       | Some index -> prop.custom ("aria-rowindex", index)
+                                                      | None -> ()
+                                                      match treeRow with
+                                                      | Some tr ->
+                                                          prop.custom ("role", "row")
+                                                          prop.custom ("aria-level", string tr.Level)
+
+                                                          if tr.HasChildren then
+                                                              prop.custom (
+                                                                  "aria-expanded",
+                                                                  if tr.IsExpanded then "true" else "false"
+                                                              )
+
+                                                          if spec.ExpandedStateKey.IsSome && tr.HasChildren then
+                                                              prop.tabIndex 0
+
+                                                              prop.onKeyDown (fun e ->
+                                                                  if e.key = "ArrowRight" && not tr.IsExpanded then
+                                                                      e.preventDefault ()
+                                                                      dispatchTreeToggle tr.RowKey true
+                                                                  elif e.key = "ArrowLeft" && tr.IsExpanded then
+                                                                      e.preventDefault ()
+                                                                      dispatchTreeToggle tr.RowKey false)
                                                       | None -> () ]
                                                     @ reorderRowProps rowIndex
                                                     @ [ prop.children (reorderCellFor rowIndex @ bodyCells) ]

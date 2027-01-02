@@ -4094,7 +4094,48 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.fields[0].disabled"
         IsOp = false
         Description =
-          "Phase 3364 — FormField declaring a non-binding string for disabled is refused with WRONG_TYPE at $.kind.fields[0].disabled" } ]
+          "Phase 3364 — FormField declaring a non-binding string for disabled is refused with WRONG_TYPE at $.kind.fields[0].disabled" }
+      // Phase 3340 (D117) — hierarchical expandable DataGrid treegrid refusals.
+      { Id = "reject-datagrid-treegrid-no-row-key"
+        Json =
+          """{"id":"r-3340-0","kind":{"$type":"DataGrid","columns":[{"field":"name","kind":{"$type":"Text"},"label":"Name"}],"parentKeyField":"parentId","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.parentKeyField"
+        IsOp = false
+        Description =
+          "Phase 3340 — DataGrid declaring parentKeyField without rowKeyField is refused with WRONG_TYPE at $.kind.parentKeyField" }
+      { Id = "reject-datagrid-treegrid-blank-parent-key"
+        Json =
+          """{"id":"r-3340-1","kind":{"$type":"DataGrid","columns":[{"field":"name","kind":{"$type":"Text"},"label":"Name"}],"parentKeyField":"   ","rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.parentKeyField"
+        IsOp = false
+        Description =
+          "Phase 3340 — DataGrid declaring whitespace-only parentKeyField is refused with WRONG_TYPE at $.kind.parentKeyField" }
+      { Id = "reject-datagrid-treegrid-same-parent-row-key"
+        Json =
+          """{"id":"r-3340-2","kind":{"$type":"DataGrid","columns":[{"field":"name","kind":{"$type":"Text"},"label":"Name"}],"parentKeyField":"id","rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.parentKeyField"
+        IsOp = false
+        Description =
+          "Phase 3340 — DataGrid declaring parentKeyField equal to rowKeyField is refused with WRONG_TYPE at $.kind.parentKeyField" }
+      { Id = "reject-datagrid-treegrid-blank-expanded-key"
+        Json =
+          """{"id":"r-3340-3","kind":{"$type":"DataGrid","columns":[{"field":"name","kind":{"$type":"Text"},"label":"Name"}],"expandedStateKey":"","parentKeyField":"parentId","rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.expandedStateKey"
+        IsOp = false
+        Description =
+          "Phase 3340 — DataGrid declaring empty expandedStateKey is refused with WRONG_TYPE at $.kind.expandedStateKey" }
+      { Id = "reject-datagrid-treegrid-host-expanded-key"
+        Json =
+          """{"id":"r-3340-4","kind":{"$type":"DataGrid","columns":[{"field":"name","kind":{"$type":"Text"},"label":"Name"}],"expandedStateKey":"host.tree","parentKeyField":"parentId","rowKeyField":"id","source":{"$type":"State","key":"rows"}}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.expandedStateKey"
+        IsOp = false
+        Description =
+          "Phase 3340 — DataGrid declaring host-reserved expandedStateKey ('host.*') is refused with WRONG_TYPE at $.kind.expandedStateKey" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here
