@@ -829,7 +829,25 @@ module Class =
     let SplitPaneLeft = "fuaran-split-pane fuaran-split-pane-left"
 
     [<Literal>]
+    let SplitPaneLeftCollapsed =
+        "fuaran-split-pane fuaran-split-pane-left fuaran-split-pane-collapsed"
+
+    [<Literal>]
     let SplitPaneRight = "fuaran-split-pane fuaran-split-pane-right"
+
+    [<Literal>]
+    let LayoutSplitPanelInteractive =
+        "fuaran-layout-split-panel fuaran-split-interactive"
+
+    [<Literal>]
+    let LayoutSplitPanelInteractiveCollapsed =
+        "fuaran-layout-split-panel fuaran-split-interactive fuaran-split-collapsed"
+
+    [<Literal>]
+    let SplitDivider = "fuaran-split-divider"
+
+    [<Literal>]
+    let SplitCollapseToggle = "fuaran-split-collapse-toggle"
 
     [<Literal>]
     let StackHorizontal = "fuaran-stack-horizontal"

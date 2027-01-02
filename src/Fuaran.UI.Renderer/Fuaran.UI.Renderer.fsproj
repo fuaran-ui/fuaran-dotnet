@@ -111,6 +111,7 @@
     <Compile Include="VisAdapter.fs" />
     <Compile Include="LocalBindings.fs" />
     <Compile Include="ButtonMenuControl.fs" />
+    <Compile Include="SplitPanelControl.fs" />
     <Compile Include="ComboboxControl.fs" />
     <Compile Include="RatingControl.fs" />
     <Compile Include="TokensControl.fs" />

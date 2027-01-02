@@ -65,7 +65,7 @@ let kinds: Map<string, (string * Shape) list> =
             "Select", [ "$type", Shape.Leaf; "affordance", Shape.Record "Affordance"; "disabled", Shape.Union "Binding"; "groups", Shape.List(Shape.Record "SelectOptionGroup"); "label", Shape.Union "TextSource"; "multiple", Shape.Leaf; "onChange", Shape.Leaf; "onChangeMulti", Shape.Leaf; "placeholder", Shape.Union "TextSource"; "source", Shape.Union "Binding[List(Record SelectOption)]"; "value", Shape.Union "Binding"; "values", Shape.Union "Binding" ]
             "Skeleton", [ "$type", Shape.Leaf; "rows", Shape.Leaf ]
             "Sparkline", [ "$type", Shape.Leaf; "source", Shape.Union "Binding" ]
-            "SplitPanel", [ "$type", Shape.Leaf; "children", Shape.List(Shape.Node); "weight", Shape.Leaf ]
+            "SplitPanel", [ "$type", Shape.Leaf; "children", Shape.List(Shape.Node); "collapsedStateKey", Shape.Leaf; "maxWeight", Shape.Leaf; "minWeight", Shape.Leaf; "weight", Shape.Leaf; "weightStateKey", Shape.Leaf ]
             "Stepper", [ "$type", Shape.Leaf; "activeStep", Shape.Union "Binding"; "children", Shape.List(Shape.Node); "onSelect", Shape.Leaf ]
             "SummaryList", [ "$type", Shape.Leaf; "children", Shape.List(Shape.Node); "heading", Shape.Union "TextSource" ]
             "Switch", [ "$type", Shape.Leaf; "autoAdvanceMs", Shape.Leaf; "cases", Shape.List(Shape.Record "SwitchCase"); "default", Shape.Node; "on", Shape.Union "Binding"; "stateKey", Shape.Leaf ]

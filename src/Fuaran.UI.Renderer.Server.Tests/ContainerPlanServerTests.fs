@@ -342,4 +342,79 @@ let tests =
                             "<span class=\"fuaran-link-protected-wrap\"><a class=\"fuaran-link fuaran-link-protected\" href=\"&#109;&#97;&#105;&#108;&#116;&#111;&#58;&#97;&#64;&#98;\">&#97;</a></span>"
                             protectedLink)
                         protectedLink
+                }
+                test "Phase 3342 (D119) — SplitPanel interactive separator, state resolution, collapse, and Strict CSP" {
+                    let staticNode =
+                        Fuaran.splitPanel
+                            "sp-static"
+                            { Defaults.splitPanel with
+                                Weight = 0.6
+                                Children = [ Fuaran.text "l" "Left"; Fuaran.text "r" "Right" ] }
+
+                    let staticHtml = Render.renderStatic staticNode
+                    Expect.isFalse (contains "role=\"separator\"" staticHtml) "static SplitPanel emits no separator"
+
+                    Expect.isFalse
+                        (contains "fuaran-split-interactive" staticHtml)
+                        "static SplitPanel omits interactive class"
+
+                    let interactiveNode =
+                        Fuaran.splitPanelInteractive
+                            "sp-int"
+                            0.35
+                            (Some "wb.weight")
+                            (Some "wb.collapsed")
+                            (Some 0.2)
+                            (Some 0.8)
+                            [ Fuaran.text "l2" "Left"; Fuaran.text "r2" "Right" ]
+
+                    let defaultHtml = Render.renderStatic interactiveNode
+                    inert defaultHtml
+
+                    Expect.isTrue
+                        (contains "fuaran-layout-split-panel fuaran-split-interactive" defaultHtml)
+                        defaultHtml
+
+                    Expect.isTrue (contains "role=\"separator\"" defaultHtml) defaultHtml
+                    Expect.isTrue (contains "aria-orientation=\"vertical\"" defaultHtml) defaultHtml
+                    Expect.isTrue (contains "aria-valuemin=\"20\"" defaultHtml) defaultHtml
+                    Expect.isTrue (contains "aria-valuemax=\"80\"" defaultHtml) defaultHtml
+                    Expect.isTrue (contains "aria-valuenow=\"35\"" defaultHtml) defaultHtml
+                    Expect.isTrue (contains "tabindex=\"0\"" defaultHtml) defaultHtml
+                    Expect.isTrue (contains "fuaran-split-collapse-toggle" defaultHtml) defaultHtml
+                    Expect.isTrue (contains "aria-expanded=\"true\"" defaultHtml) defaultHtml
+
+                    let stateSources =
+                        { BindingResolver.empty with
+                            State = Map [ "wb.weight", box 0.95; "wb.collapsed", box false ] }
+
+                    let clampedHtml = Render.renderWith Registry.empty stateSources interactiveNode
+                    Expect.isTrue (contains "aria-valuenow=\"80\"" clampedHtml) "weight clamps to maxWeight"
+
+                    let collapsedSources =
+                        { BindingResolver.empty with
+                            State = Map [ "wb.weight", box 0.4; "wb.collapsed", box true ] }
+
+                    let collapsedHtml =
+                        Render.renderWith Registry.empty collapsedSources interactiveNode
+
+                    Expect.isTrue (contains "fuaran-split-collapsed" collapsedHtml) collapsedHtml
+                    Expect.isTrue (contains "data-collapsed=\"true\"" collapsedHtml) collapsedHtml
+                    Expect.isTrue (contains "aria-valuenow=\"0\"" collapsedHtml) collapsedHtml
+                    Expect.isTrue (contains "aria-expanded=\"false\"" collapsedHtml) collapsedHtml
+                    Expect.isTrue (contains "aria-hidden=\"true\"" collapsedHtml) collapsedHtml
+
+                    let strictHtml =
+                        Render.renderWithCsp
+                            (Csp.CspMode.Strict "nonce-3342")
+                            Registry.empty
+                            collapsedSources
+                            interactiveNode
+
+                    Expect.isFalse
+                        (contains " style=\"" strictHtml)
+                        "CspMode.Strict emits zero raw inline style attributes"
+
+                    Expect.isTrue (contains "flex:0.000000 1 0" strictHtml) strictHtml
+                    Expect.isTrue (contains "flex:1.000000 1 0" strictHtml) strictHtml
                 } ] ]

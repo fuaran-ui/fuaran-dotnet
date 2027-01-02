@@ -23,13 +23,20 @@ public static partial class Fuaran
     private static Microsoft.FSharp.Core.FSharpFunc<T, FsAction> NoHandler<T>() =>
         Fs.Func<T, FsAction>(_ => NoAction);
 
-    /// <summary>A split panel — two regions sized by <c>Weight</c>.</summary>
+    /// <summary>A split panel — two regions sized by <c>Weight</c>, with optional
+    /// interactive divider resizing and pane collapse (Phase 3342, D119).</summary>
     public static FuaranNode SplitPanel(SplitPanelOptions options) =>
         new(FsFactory.splitPanel<object>(
             options.Id,
             // Generated SplitPanelSpec ctor is Generated.fs declaration order
-            // (Children, Weight), not the old Weight-first hand order.
-            new FsGen.SplitPanelSpec<object>(Kids(options.Children), options.Weight)));
+            // (Children, Weight, WeightStateKey, CollapsedStateKey, MinWeight, MaxWeight).
+            new FsGen.SplitPanelSpec<object>(
+                Kids(options.Children),
+                options.Weight,
+                options.WeightStateKey is { } wk ? Fs.Some(wk) : Fs.None<string>(),
+                options.CollapsedStateKey is { } ck ? Fs.Some(ck) : Fs.None<string>(),
+                Fs.OfNullable(options.MinWeight),
+                Fs.OfNullable(options.MaxWeight))));
 
     /// <summary>A tab group. The active tab is driven by <c>ActiveIndex</c> (a bound value that rides the wire).</summary>
     public static FuaranNode Tabs(TabsOptions options) =>
@@ -132,6 +139,18 @@ public sealed record SplitPanelOptions
 
     /// <summary>The first region's weight (0..1); default 0.5.</summary>
     public double Weight { get; init; } = 0.5;
+
+    /// <summary>Optional State key holding the live first-pane weight fraction (Phase 3342, D119).</summary>
+    public string? WeightStateKey { get; init; }
+
+    /// <summary>Optional State key holding whether the first pane is collapsed (Phase 3342, D119).</summary>
+    public string? CollapsedStateKey { get; init; }
+
+    /// <summary>Optional lower clamp bound for interactive first-pane weight in [0.05, 0.95].</summary>
+    public double? MinWeight { get; init; }
+
+    /// <summary>Optional upper clamp bound for interactive first-pane weight in [0.05, 0.95].</summary>
+    public double? MaxWeight { get; init; }
 
     /// <summary>The child nodes.</summary>
     public IEnumerable<FuaranNode>? Children { get; init; }

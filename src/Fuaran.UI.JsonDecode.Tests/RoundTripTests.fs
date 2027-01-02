@@ -772,4 +772,52 @@ let behindReaderTests =
                               ApplyErrorCode.LimitExceeded
                               "UpdateProp Menu > 32 items returns LimitExceeded"
                       | Ok _ -> failtest "expected LimitExceeded when setting 33 menu items"
+                  | Error e -> failtestf "decode failed: %s at %s" e.Code e.Path)
+
+          testCase
+              "Phase 3342 (D119) — SplitPanel interactive fields round-trip and UpdateProp enforces bounds/keys"
+              (fun () ->
+                  let staticBytes = CanonicalJson.encodeNode Fixtures.splitPanel
+                  Expect.isFalse (staticBytes.Contains("weightStateKey")) "static split-1 omits weightStateKey"
+                  Expect.isFalse (staticBytes.Contains("collapsedStateKey")) "static split-1 omits collapsedStateKey"
+                  Expect.isFalse (staticBytes.Contains("minWeight")) "static split-1 omits minWeight"
+                  Expect.isFalse (staticBytes.Contains("maxWeight")) "static split-1 omits maxWeight"
+
+                  let bytes = CanonicalJson.encodeNode Fixtures.splitPanelResizable1
+
+                  match Fuaran.UI.Ops.JsonDecode.decodeNodeObj bytes with
+                  | Ok(n: Fuaran.UI.Types.Node<obj>) ->
+                      Expect.equal
+                          (CanonicalJson.encodeNode n)
+                          bytes
+                          "splitpanel-resizable-1 round-trips byte-for-byte"
+
+                      let hostKeyOp: TreeOp<obj> =
+                          match
+                              Fuaran.UI.Ops.JsonDecode.decodeOp
+                                  """{"$type":"UpdateProp","path":"WeightStateKey","target":"splitpanel-resizable-1","value":"host.split"}"""
+                          with
+                          | Ok op -> op
+                          | Error e -> failtestf "decodeOp failed: %s" e.Message
+
+                      match Fuaran.UI.Ops.Apply.apply hostKeyOp n with
+                      | Error err ->
+                          Expect.equal
+                              err.Code
+                              ApplyErrorCode.KindMismatch
+                              "UpdateProp refuses host-reserved WeightStateKey"
+                      | Ok _ -> failtest "expected KindMismatch for host-reserved WeightStateKey"
+
+                      let badBoundOp: TreeOp<obj> =
+                          match
+                              Fuaran.UI.Ops.JsonDecode.decodeOp
+                                  """{"$type":"UpdateProp","path":"MinWeight","target":"splitpanel-resizable-1","value":0.9}"""
+                          with
+                          | Ok op -> op
+                          | Error e -> failtestf "decodeOp failed: %s" e.Message
+
+                      match Fuaran.UI.Ops.Apply.apply badBoundOp n with
+                      | Error err ->
+                          Expect.equal err.Code ApplyErrorCode.KindMismatch "UpdateProp refuses MinWeight > MaxWeight"
+                      | Ok _ -> failtest "expected KindMismatch for MinWeight > MaxWeight"
                   | Error e -> failtestf "decode failed: %s at %s" e.Code e.Path) ]

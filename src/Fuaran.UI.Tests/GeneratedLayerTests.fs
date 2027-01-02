@@ -1048,6 +1048,14 @@ let generatedLayerTests =
                     "reject-nearmiss-grid-export.json"
                     "reject-nearmiss-grid-exportable-csv.json"
                     "reject-nearmiss-grid-sortable.json"
+                    // Phase 3342 (D119) — non-blank / non-`host.` state keys and
+                    // [0.05, 0.95] / `minWeight <= maxWeight` SplitPanel invariants are
+                    // policy invariants; the structural IDL decoder checks wire shapes only.
+                    "reject-splitpanel-blank-weight-key.json"
+                    "reject-splitpanel-bounds-out-of-range.json"
+                    "reject-splitpanel-host-collapsed-key.json"
+                    "reject-splitpanel-host-weight-key.json"
+                    "reject-splitpanel-min-gt-max.json"
                     "reject-switch-case-match-and-when.json"
                     "reject-switch-case-neither.json"
                     // Phase 2592 — likewise: the generated decoder reads a well-typed coordinate

@@ -3505,6 +3505,27 @@ let readTreeGridExpandedOverride (sources: BindingSources) (key: string option) 
                 | None -> Set.empty
             )
 
+/// Phase 3342 (D119) — read a finite numeric weight stored under an interactive
+/// `SplitPanel`'s `weightStateKey`, or `None` when unset or non-numeric.
+let readSplitPanelWeight (sources: BindingSources) (key: string option) : float option =
+    match key with
+    | None -> None
+    | Some k ->
+        match stateJVal sources k with
+        | Some(JFloat f) when not (System.Double.IsNaN f) && not (System.Double.IsInfinity f) -> Some f
+        | Some(JInt i) -> Some(float i)
+        | _ -> None
+
+/// Phase 3342 (D119) — read a boolean collapsed flag stored under an interactive
+/// `SplitPanel`'s `collapsedStateKey`, or `None` when unset or non-boolean.
+let readSplitPanelCollapsed (sources: BindingSources) (key: string option) : bool option =
+    match key with
+    | None -> None
+    | Some k ->
+        match stateJVal sources k with
+        | Some(JBool b) -> Some b
+        | _ -> None
+
 /// Phase 1120 — the row a `Tree` currently has SELECTED, read off the named
 /// State key and decoded by `TreeModel.selectedOfJVal` (a bare, non-empty row-id
 /// string; anything else is `None`).

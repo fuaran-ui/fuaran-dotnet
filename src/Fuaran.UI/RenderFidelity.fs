@@ -1160,8 +1160,11 @@ let all: FidelityRow list =
 
       plain
           "SplitPanel"
-          "the two child subtrees + the split declaration"
-          "the full structural container, classes identical on both sides"
+          "the two child subtrees, the split weight, and optional `weightStateKey`, `collapsedStateKey`, `minWeight`, and `maxWeight` declarations"
+          "in static mode (both `weightStateKey` and `collapsedStateKey` absent), the unchanged two-pane container; when either state key is declared (Phase 3342 / D119), the interactive container (`fuaran-split-interactive`, plus `fuaran-split-collapsed` and `data-collapsed=\"true\"` when collapsed), the panes sized through `Csp.Declarations.splitPane` (zero inline `style` under `CspMode.Strict`), a focusable `role=\"separator\"` divider (`aria-orientation=\"vertical\"`, deterministic half-up integer `aria-valuemin`/`aria-valuemax`/`aria-valuenow`), and a sibling `.fuaran-split-collapse-toggle` button when `collapsedStateKey` is set — identical on client and SSR, with pointer-capture drag, keyboard arrow/Home/End resizing, and collapse state writes through `CanDispatch` wired on hydration"
+      |> announces
+          [ { pinsRole "the interactive split divider" "separator" with
+                Condition = Some "a SplitPanel declaring `weightStateKey` or `collapsedStateKey`" } ]
 
       row
           "Stepper"

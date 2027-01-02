@@ -135,7 +135,13 @@ let gridLayout<'Msg> : GridLayoutSpec<'Msg> =
 /// actually wants. A default of 12 would render 12 near-empty ribbons.
 let masonryLayout<'Msg> : MasonryLayoutSpec<'Msg> = { Cols = 3; Children = [] }
 
-let splitPanel<'Msg> : SplitPanelSpec<'Msg> = { Weight = 0.5; Children = [] }
+let splitPanel<'Msg> : SplitPanelSpec<'Msg> =
+    { Weight = 0.5
+      Children = []
+      WeightStateKey = Option.None
+      CollapsedStateKey = Option.None
+      MinWeight = Option.None
+      MaxWeight = Option.None }
 
 let tabs<'Msg> : TabsSpec<'Msg> =
     // `OnSelect = None` (Phase 426): the declarative floor — a State/Filter-bound

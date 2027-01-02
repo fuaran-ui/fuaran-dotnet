@@ -4172,7 +4172,47 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.menu"
         IsOp = false
         Description =
-          "Phase 3341 — Button.menu exceeding MaxButtonMenuItems (33 > 32, WIRE_FORMAT 21.13) is refused with LIMIT_EXCEEDED at $.kind.menu" } ]
+          "Phase 3341 — Button.menu exceeding MaxButtonMenuItems (33 > 32, WIRE_FORMAT 21.13) is refused with LIMIT_EXCEEDED at $.kind.menu" }
+      // Phase 3342 (D119) — interactive SplitPanel refusals.
+      { Id = "reject-splitpanel-blank-weight-key"
+        Json = """{"id":"r-3342-0","kind":{"$type":"SplitPanel","children":[],"weight":0.5,"weightStateKey":"   "}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.weightStateKey"
+        IsOp = false
+        Description =
+          "Phase 3342 — SplitPanel declaring whitespace-only weightStateKey is refused with WRONG_TYPE at $.kind.weightStateKey" }
+      { Id = "reject-splitpanel-host-weight-key"
+        Json =
+          """{"id":"r-3342-1","kind":{"$type":"SplitPanel","children":[],"weight":0.5,"weightStateKey":"host.split"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.weightStateKey"
+        IsOp = false
+        Description =
+          "Phase 3342 — SplitPanel declaring host-reserved weightStateKey ('host.*') is refused with WRONG_TYPE at $.kind.weightStateKey" }
+      { Id = "reject-splitpanel-host-collapsed-key"
+        Json =
+          """{"id":"r-3342-2","kind":{"$type":"SplitPanel","children":[],"collapsedStateKey":"host.nav","weight":0.5}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.collapsedStateKey"
+        IsOp = false
+        Description =
+          "Phase 3342 — SplitPanel declaring host-reserved collapsedStateKey ('host.*') is refused with WRONG_TYPE at $.kind.collapsedStateKey" }
+      { Id = "reject-splitpanel-min-gt-max"
+        Json =
+          """{"id":"r-3342-3","kind":{"$type":"SplitPanel","children":[],"maxWeight":0.3,"minWeight":0.7,"weight":0.5,"weightStateKey":"pane.w"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.maxWeight"
+        IsOp = false
+        Description =
+          "Phase 3342 — SplitPanel declaring minWeight > maxWeight is refused with WRONG_TYPE at $.kind.maxWeight" }
+      { Id = "reject-splitpanel-bounds-out-of-range"
+        Json =
+          """{"id":"r-3342-4","kind":{"$type":"SplitPanel","children":[],"minWeight":0.01,"weight":0.5,"weightStateKey":"pane.w"}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.minWeight"
+        IsOp = false
+        Description =
+          "Phase 3342 — SplitPanel declaring minWeight outside [0.05, 0.95] is refused with WRONG_TYPE at $.kind.minWeight" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

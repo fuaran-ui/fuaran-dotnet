@@ -2176,7 +2176,18 @@ let private walkTree<'Msg>
 
             for kb in s.KeyBindings do
                 recordCalls inUses readerId kb.Action
-        | NodeKind.SplitPanel s -> walkAll inUses s.Children
+        | NodeKind.SplitPanel s ->
+            // Phase 3342 (D119) — interactive split-panel state keys: read for
+            // initial/live pane weight and collapse state, written by client
+            // pointer drag, keyboard separator stepping, and collapse toggle.
+            s.WeightStateKey |> Option.iter (noteStateRead inUses)
+            s.CollapsedStateKey |> Option.iter (noteStateRead inUses)
+
+            if analysis then
+                s.WeightStateKey |> Option.iter (addStateWrite readerId)
+                s.CollapsedStateKey |> Option.iter (addStateWrite readerId)
+
+            walkAll inUses s.Children
         | NodeKind.SummaryList s ->
             walkAll inUses s.Children
             recordTextOpt inUses readerId s.Heading

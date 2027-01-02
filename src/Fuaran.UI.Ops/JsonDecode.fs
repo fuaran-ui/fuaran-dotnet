@@ -11343,10 +11343,66 @@ and private decodeLayoutKind (w: Walk) (path: string) (j: Json) : Result<NodeKin
                     requireField specPath specFields "weight" "weight float"
                     |> Result.bind (requireFloat (specPath + ".weight"))
 
-                match childrenR, weightR with
-                | Ok children, Ok weight -> Ok(NodeKind.SplitPanel { Weight = weight; Children = children })
-                | Error e, _
-                | _, Error e -> Error e
+                // Phase 3342 (D119) — interactive resizable and collapsible SplitPanel fields.
+                // `weightStateKey` and `collapsedStateKey` must be non-blank strings outside
+                // the host-reserved `host.` prefix; `minWeight` and `maxWeight` must be finite
+                // numbers satisfying `0.05 <= effectiveMin <= effectiveMax <= 0.95`.
+                let decodeSplitStateKey (fieldName: string) =
+                    let fieldPath = specPath + "." + fieldName
+
+                    match tryField specFields fieldName with
+                    | None -> Ok None
+                    | Some kJ ->
+                        requireString fieldPath kJ
+                        |> Result.bind (fun key ->
+                            if String.IsNullOrWhiteSpace key then
+                                wrongType fieldPath "a non-empty stateKey string"
+                            elif Fuaran.UI.StateKeyPolicy.isHostReserved key then
+                                wrongType fieldPath "a stateKey outside the host-reserved 'host.' prefix"
+                            else
+                                Ok(Some key))
+
+                let decodeSplitBound (fieldName: string) =
+                    let fieldPath = specPath + "." + fieldName
+
+                    match tryField specFields fieldName with
+                    | None -> Ok None
+                    | Some bJ ->
+                        requireFloat fieldPath bJ
+                        |> Result.bind (fun v ->
+                            if Double.IsNaN v || Double.IsInfinity v || v < 0.05 || v > 0.95 then
+                                wrongType fieldPath "a finite number in [0.05, 0.95]"
+                            else
+                                Ok(Some v))
+
+                let weightStateKeyR = decodeSplitStateKey "weightStateKey"
+                let collapsedStateKeyR = decodeSplitStateKey "collapsedStateKey"
+                let minWeightR = decodeSplitBound "minWeight"
+                let maxWeightR = decodeSplitBound "maxWeight"
+
+                match childrenR, weightR, weightStateKeyR, collapsedStateKeyR, minWeightR, maxWeightR with
+                | Ok children, Ok weight, Ok weightStateKey, Ok collapsedStateKey, Ok minWeight, Ok maxWeight ->
+                    let effMin = minWeight |> Option.defaultValue 0.05
+                    let effMax = maxWeight |> Option.defaultValue 0.95
+
+                    if effMin > effMax then
+                        wrongType (specPath + ".maxWeight") "a bound >= minWeight"
+                    else
+                        Ok(
+                            NodeKind.SplitPanel
+                                { Weight = weight
+                                  Children = children
+                                  WeightStateKey = weightStateKey
+                                  CollapsedStateKey = collapsedStateKey
+                                  MinWeight = minWeight
+                                  MaxWeight = maxWeight }
+                        )
+                | Error e, _, _, _, _, _
+                | _, Error e, _, _, _, _
+                | _, _, Error e, _, _, _
+                | _, _, _, Error e, _, _
+                | _, _, _, _, Error e, _
+                | _, _, _, _, _, Error e -> Error e
             | "Tabs" ->
                 let childrenR = decodeChildren w specPath specFields
 
@@ -12998,7 +13054,7 @@ module Coerce =
                         Ok s))
             v
 
-    /// Phase 3340 (D117) — optional non-blank state key outside the reserved `host.` prefix (`DataGrid.expandedStateKey`).
+    /// Phase 3340 (D117) — optional non-blank state key outside the reserved `host.` prefix (`DataGrid.expandedStateKey`, `SplitPanel.weightStateKey`, `SplitPanel.collapsedStateKey`).
     let tryNonHostStateKeyOption (v: obj) : Result<string option, DecodeError> =
         viaJsonOpt
             (fun path j ->
@@ -13010,6 +13066,18 @@ module Coerce =
                         wrongType path "a stateKey outside the host-reserved 'host.' prefix"
                     else
                         Ok key))
+            v
+
+    /// Phase 3342 (D119) — optional finite `SplitPanel` clamp bound in `[0.05, 0.95]` (`minWeight` / `maxWeight`).
+    let trySplitWeightBoundOption (v: obj) : Result<float option, DecodeError> =
+        viaJsonOpt
+            (fun path j ->
+                requireFloat path j
+                |> Result.bind (fun x ->
+                    if Double.IsNaN x || Double.IsInfinity x || x < 0.05 || x > 0.95 then
+                        wrongType path "a finite number in [0.05, 0.95]"
+                    else
+                        Ok x))
             v
 
     let tryCellFormat (v: obj) : Result<CellFormat, DecodeError> = viaJson decodeCellFormat v

@@ -89,7 +89,7 @@ internal static partial class Vocabulary
         Add("Series", "axis", "fact-field", "field", "interval-high", "interval-low", "kind", "label", "role", "stack-group");
         Add("Skeleton", "id", "rows");
         Add("Sparkline", "id", "source");
-        Add("SplitPanel", "id", "weight");
+        Add("SplitPanel", "collapsed-state-key", "id", "max-weight", "min-weight", "weight", "weight-state-key");
         Add("Stack", "id", "orientation", "wrap");
         Add("Step", "key", "kind");
         Add("Stepper", "active-step", "id");

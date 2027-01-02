@@ -65,6 +65,7 @@ let schemaId = "https://fuaran.dev/wire-format/v1/schema.json"
 type private J =
     | JStr of string
     | JInt of int
+    | JRawNum of string
     | JBool of bool
     | JArr of J list
     | JObj of (string * J) list
@@ -79,6 +80,7 @@ let rec private writeJ (sb: StringBuilder) (indent: int) (j: J) : unit =
     match j with
     | JStr s -> appendEscaped sb s
     | JInt n -> sb.Append(string n) |> ignore
+    | JRawNum s -> sb.Append s |> ignore
     | JBool b -> sb.Append(if b then "true" else "false") |> ignore
     | JArr [] -> sb.Append "[]" |> ignore
     | JArr items ->
@@ -2527,7 +2529,24 @@ let private defs: (string * J) list =
             duCaseHoisted "Masonry" "MasonryLayout"
             duCase "Auto" [] [] ]
 
-      "SplitPanelSpec", record [ "children"; "weight" ] [ "children", arrayOf (ref "Node"); "weight", number ]
+      "SplitPanelSpec",
+      record
+          [ "children"; "weight" ]
+          [ "children", arrayOf (ref "Node")
+            "weight", number
+            // Phase 3342 (D119) — interactive resizable and collapsible SplitPanel fields.
+            "weightStateKey",
+            JObj
+                [ "type", JStr "string"
+                  "pattern", JStr "\\S"
+                  "not", JObj [ "pattern", JStr "^host\\." ] ]
+            "collapsedStateKey",
+            JObj
+                [ "type", JStr "string"
+                  "pattern", JStr "\\S"
+                  "not", JObj [ "pattern", JStr "^host\\." ] ]
+            "minWeight", JObj [ "type", JStr "number"; "minimum", JRawNum "0.05"; "maximum", JRawNum "0.95" ]
+            "maxWeight", JObj [ "type", JStr "number"; "minimum", JRawNum "0.05"; "maximum", JRawNum "0.95" ] ]
 
       "TabHeader", record [ "label" ] [ "label", ref "TextSource"; "icon", str; "disabled", binding "bool" ]
 
@@ -4462,6 +4481,7 @@ let subsetNodeSchema (subset: SchemaSubset) : string =
         match j with
         | JStr s -> appendEscaped sb s
         | JInt n -> sb.Append(string n) |> ignore
+        | JRawNum s -> sb.Append s |> ignore
         | JBool b -> sb.Append(if b then "true" else "false") |> ignore
         | JArr items ->
             sb.Append '[' |> ignore

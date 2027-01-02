@@ -8136,4 +8136,96 @@ let treeGridTests =
               Expect.isTrue
                   (walk.StateKeys.Writes |> List.exists (fun (_, k) -> k = "sched"))
                   "BindingWalk collects menu item state writes"
+          }
+          test "Phase 3342 (D119) — SplitPanel FUARAN228 invariants and BindingWalk state attribution" {
+              let childL = Fuaran.text "sp-l" "Left"
+              let childR = Fuaran.text "sp-r" "Right"
+
+              let mk spec =
+                  Fuaran.splitPanel
+                      "sp-1"
+                      { Defaults.splitPanel with
+                          Children = [ childL; childR ]
+                          Weight = 0.4
+                          WeightStateKey = spec }
+
+              let blankWeight = mk (Some "   ")
+              let hostWeight = mk (Some "host.split")
+
+              let hostCollapsed =
+                  Fuaran.splitPanel
+                      "sp-2"
+                      { Defaults.splitPanel with
+                          Children = [ childL; childR ]
+                          CollapsedStateKey = Some "host.nav" }
+
+              let minOutOfRange =
+                  Fuaran.splitPanel
+                      "sp-3"
+                      { Defaults.splitPanel with
+                          Children = [ childL; childR ]
+                          WeightStateKey = Some "pane.w"
+                          MinWeight = Some 0.01 }
+
+              let maxOutOfRange =
+                  Fuaran.splitPanel
+                      "sp-4"
+                      { Defaults.splitPanel with
+                          Children = [ childL; childR ]
+                          WeightStateKey = Some "pane.w"
+                          MaxWeight = Some 0.99 }
+
+              let invertedBounds =
+                  Fuaran.splitPanel
+                      "sp-5"
+                      { Defaults.splitPanel with
+                          Children = [ childL; childR ]
+                          WeightStateKey = Some "pane.w"
+                          MinWeight = Some 0.7
+                          MaxWeight = Some 0.3 }
+
+              let validInteractive =
+                  Fuaran.splitPanelInteractive
+                      "sp-ok"
+                      0.35
+                      (Some "workbench.splitWeight")
+                      (Some "workbench.navCollapsed")
+                      (Some 0.2)
+                      (Some 0.8)
+                      [ childL; childR ]
+
+              Expect.contains (codesOf blankWeight) "FUARAN228" "blank weightStateKey -> FUARAN228"
+              Expect.contains (codesOf hostWeight) "FUARAN228" "host.* weightStateKey -> FUARAN228"
+              Expect.contains (codesOf hostCollapsed) "FUARAN228" "host.* collapsedStateKey -> FUARAN228"
+              Expect.contains (codesOf minOutOfRange) "FUARAN228" "minWeight < 0.05 -> FUARAN228"
+              Expect.contains (codesOf maxOutOfRange) "FUARAN228" "maxWeight > 0.95 -> FUARAN228"
+              Expect.contains (codesOf invertedBounds) "FUARAN228" "minWeight > maxWeight -> FUARAN228"
+
+              Expect.isFalse
+                  (List.contains "FUARAN228" (codesOf validInteractive))
+                  "valid interactive SplitPanel has no FUARAN228"
+
+              Expect.isFalse
+                  (List.contains "FUARAN102" (codesOf validInteractive))
+                  "self-read interactive SplitPanel has no SetStateNoReader"
+
+              let walk = BindingWalk.collect validInteractive
+
+              Expect.isTrue
+                  (walk.StateKeys.Reads.Contains "workbench.splitWeight")
+                  "BindingWalk records weightStateKey read"
+
+              Expect.isTrue
+                  (walk.StateKeys.Reads.Contains "workbench.navCollapsed")
+                  "BindingWalk records collapsedStateKey read"
+
+              Expect.isTrue
+                  (walk.StateKeys.Writes
+                   |> List.exists (fun (id, k) -> id = "sp-ok" && k = "workbench.splitWeight"))
+                  "BindingWalk records weightStateKey write"
+
+              Expect.isTrue
+                  (walk.StateKeys.Writes
+                   |> List.exists (fun (id, k) -> id = "sp-ok" && k = "workbench.navCollapsed"))
+                  "BindingWalk records collapsedStateKey write"
           } ]

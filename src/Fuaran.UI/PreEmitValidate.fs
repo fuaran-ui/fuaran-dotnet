@@ -2081,6 +2081,11 @@ type PreEmitDefect =
     /// (WIRE_FORMAT §21.13), or a `ButtonMenuItem` carries a statically blank
     /// `label` or blank `icon`.
     | ButtonMenuInvalid of nodeId: string * problem: string
+    /// **FUARAN228 (Error, Phase 3342, D119)**. A `SplitPanel` declares an invalid
+    /// interactive field (`weightStateKey`, `collapsedStateKey`, `minWeight`, or
+    /// `maxWeight`): a state key is empty/whitespace or uses the reserved `host.`
+    /// prefix, a bound is non-finite or outside `[0.05, 0.95]`, or `minWeight > maxWeight`.
+    | SplitPanelFieldInvalid of nodeId: string * field: string * problem: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3711,6 +3716,13 @@ module DefectCodes =
               Severity.Error,
               "button '{nodeId}' declares invalid action menu: {problem} (Phase 3341, D118)",
               "Phase 3341"
+          )
+          row (
+              "SplitPanelFieldInvalid",
+              "FUARAN228",
+              Severity.Error,
+              "splitPanel '{nodeId}' declares invalid {field}: {problem} (Phase 3342, D119)",
+              "Phase 3342"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4406,6 +4418,8 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
     | PreEmitDefect.TreeGridFieldInvalid(nodeId, field, problem) ->
         "TreeGridFieldInvalid", [ "nodeId", nodeId; "field", field; "problem", problem ]
     | PreEmitDefect.ButtonMenuInvalid(nodeId, problem) -> "ButtonMenuInvalid", [ "nodeId", nodeId; "problem", problem ]
+    | PreEmitDefect.SplitPanelFieldInvalid(nodeId, field, problem) ->
+        "SplitPanelFieldInvalid", [ "nodeId", nodeId; "field", field; "problem", problem ]
     | PreEmitDefect.DrawingManipulationEmpty nodeId -> "DrawingManipulationEmpty", [ "nodeId", nodeId ]
     | PreEmitDefect.DrawingManipulationStateKeyInvalid(nodeId, channel, stateKey, reason) ->
         "DrawingManipulationStateKeyInvalid",
@@ -5366,6 +5380,74 @@ module private NodeRules =
 
 /// Container kinds: boxes, tabs, disclosures, modals and popovers, skeletons.
 module private LayoutRules =
+
+    let splitPanel (ctx: WalkContext) (walk: Node<'Msg> -> unit) (n: Node<'Msg>) (spec: SplitPanelSpec<'Msg>) : unit =
+        let defects = ctx.Defects
+
+        let isFinite (v: float) =
+            not (System.Double.IsNaN v) && not (System.Double.IsInfinity v)
+
+        let checkStateKey (field: string) (keyOpt: string option) =
+            match keyOpt with
+            | Some k when System.String.IsNullOrWhiteSpace k ->
+                defects.Add(
+                    PreEmitDefect.SplitPanelFieldInvalid(n.Id, field, sprintf "%s must be a non-empty state key" field)
+                )
+            | Some k when StateKeyPolicy.isHostReserved k ->
+                defects.Add(
+                    PreEmitDefect.SplitPanelFieldInvalid(
+                        n.Id,
+                        field,
+                        sprintf "%s '%s' must not use the host-reserved 'host.' prefix" field k
+                    )
+                )
+            | _ -> ()
+
+        checkStateKey "weightStateKey" spec.WeightStateKey
+        checkStateKey "collapsedStateKey" spec.CollapsedStateKey
+
+        let minValid =
+            match spec.MinWeight with
+            | Some v when not (isFinite v) || v < 0.05 || v > 0.95 ->
+                defects.Add(
+                    PreEmitDefect.SplitPanelFieldInvalid(
+                        n.Id,
+                        "minWeight",
+                        "minWeight must be a finite number in [0.05, 0.95]"
+                    )
+                )
+
+                false
+            | _ -> true
+
+        let maxValid =
+            match spec.MaxWeight with
+            | Some v when not (isFinite v) || v < 0.05 || v > 0.95 ->
+                defects.Add(
+                    PreEmitDefect.SplitPanelFieldInvalid(
+                        n.Id,
+                        "maxWeight",
+                        "maxWeight must be a finite number in [0.05, 0.95]"
+                    )
+                )
+
+                false
+            | _ -> true
+
+        if minValid && maxValid then
+            let effMin = spec.MinWeight |> Option.defaultValue 0.05
+            let effMax = spec.MaxWeight |> Option.defaultValue 0.95
+
+            if effMin > effMax then
+                defects.Add(
+                    PreEmitDefect.SplitPanelFieldInvalid(
+                        n.Id,
+                        "maxWeight",
+                        sprintf "minWeight (%g) must not exceed maxWeight (%g)" effMin effMax
+                    )
+                )
+
+        spec.Children |> List.iter walk
 
     let box (ctx: WalkContext) (walk: Node<'Msg> -> unit) (n: Node<'Msg>) (spec: BoxSpec<'Msg>) : unit =
         let defects = ctx.Defects
@@ -9201,7 +9283,7 @@ let private validateLocated
         // Per-kind: the kind's rule family, then its children.
         match n.Kind with
         | NodeKind.Box spec -> LayoutRules.box ctx walk n spec
-        | NodeKind.SplitPanel spec -> spec.Children |> List.iter walk
+        | NodeKind.SplitPanel spec -> LayoutRules.splitPanel ctx walk n spec
         | NodeKind.Tabs spec -> LayoutRules.tabs ctx walk n spec
         | NodeKind.Stepper spec -> spec.Children |> List.iter walk
         | NodeKind.SummaryList spec -> spec.Children |> List.iter walk

@@ -1969,6 +1969,27 @@ module Fuaran =
     let splitPanel (id: string) (spec: SplitPanelSpec<'Msg>) : Node<'Msg> =
         buildNode id (NodeKind.SplitPanel(spec)) Defaults.Accessibility.none
 
+    /// Phase 3342 (D119) — smart constructor for an interactive resizable and/or
+    /// collapsible `SplitPanel` bound to `weightStateKey` and/or `collapsedStateKey`
+    /// with optional `[minWeight, maxWeight]` bounds in `[0.05, 0.95]`.
+    let splitPanelInteractive
+        (id: string)
+        (weight: float)
+        (weightStateKey: string option)
+        (collapsedStateKey: string option)
+        (minWeight: float option)
+        (maxWeight: float option)
+        (children: Node<'Msg> list)
+        : Node<'Msg> =
+        splitPanel
+            id
+            { Children = children
+              Weight = weight
+              WeightStateKey = weightStateKey
+              CollapsedStateKey = collapsedStateKey
+              MinWeight = minWeight
+              MaxWeight = maxWeight }
+
     let tabs (id: string) (spec: TabsSpec<'Msg>) : Node<'Msg> =
         buildNode id (NodeKind.Tabs(spec)) Defaults.Accessibility.tabs
 

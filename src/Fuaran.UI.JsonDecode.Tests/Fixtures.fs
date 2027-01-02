@@ -2450,6 +2450,48 @@ let splitPanel: Node<obj> =
         ))
         None
 
+/// Phase 3342 (D119) — interactive resizable and collapsible `SplitPanel`
+/// declaring `weightStateKey`, `collapsedStateKey`, `minWeight`, and `maxWeight`,
+/// exercising WAI-ARIA `role="separator"`, collapse toggle, and clamping bounds.
+[<NodeFixture "Layout/SplitPanel (Phase 3342 - interactive resizable and collapsible SplitPanel via weightStateKey, collapsedStateKey, minWeight, and maxWeight)">]
+let splitPanelResizable1: Node<obj> =
+    node
+        "splitpanel-resizable-1"
+        (NodeKind.SplitPanel(
+            { Defaults.splitPanel with
+                Weight = 0.35
+                WeightStateKey = Some "workbench.splitWeight"
+                CollapsedStateKey = Some "workbench.navCollapsed"
+                MinWeight = Some 0.2
+                MaxWeight = Some 0.8
+                Children =
+                    [ node
+                          "split-nav"
+                          (NodeKind.Box(
+                              { Defaults.box with
+                                  Heading = Some(TextSource.Literal "Explorer")
+                                  Children =
+                                      [ node
+                                            "split-nav-text"
+                                            (NodeKind.Text { Text = TextSource.Literal "Navigation pane" })
+                                            None ] }
+                          ))
+                          None
+                      node
+                          "split-detail"
+                          (NodeKind.Box(
+                              { Defaults.box with
+                                  Heading = Some(TextSource.Literal "Inspector")
+                                  Children =
+                                      [ node
+                                            "split-detail-text"
+                                            (NodeKind.Text { Text = TextSource.Literal "Detail pane" })
+                                            None ] }
+                          ))
+                          None ] }
+        ))
+        None
+
 [<NodeFixture "Layout/Tabs">]
 let tabs: Node<obj> =
     node

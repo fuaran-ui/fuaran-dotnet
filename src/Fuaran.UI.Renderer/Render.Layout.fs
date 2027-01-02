@@ -331,7 +331,38 @@ let renderSplitPanel
     (parentNodeId: string)
     (spec: SplitPanelSpec<'Msg>)
     : RenderedElement =
-    Emit.plan (ElementPlan.LayoutPlan.splitPanel (planContext renderChild ctx parentNodeId) spec)
+    if spec.WeightStateKey.IsNone && spec.CollapsedStateKey.IsNone then
+        Emit.plan (ElementPlan.LayoutPlan.splitPanel (planContext renderChild ctx parentNodeId) spec)
+    else
+        let resolved = ElementPlan.LayoutPlan.resolveSplitPanel ctx.Sources spec
+
+        let leftNodes, rightNodes =
+            match spec.Children with
+            | [] -> [], []
+            | a :: rest -> [ a ], rest
+
+        let onResize (nextWeight: float) =
+            match spec.WeightStateKey with
+            | Some key when not (Fuaran.UI.StateKeyPolicy.isHostReserved key) ->
+                runSynthesisedAction ctx (Action.SetState(key, Some(JFloat nextWeight), None))
+            | _ -> ()
+
+        let onToggleCollapse () =
+            match spec.CollapsedStateKey with
+            | Some key when not (Fuaran.UI.StateKeyPolicy.isHostReserved key) ->
+                runSynthesisedAction ctx (Action.SetState(key, Some(JBool(not resolved.Collapsed)), None))
+            | _ -> ()
+
+        SplitPanelControl.render
+            {| nodeId = parentNodeId
+               cspMode = ctx.Policy.Csp
+               resolved = resolved
+               hasWeightKey = spec.WeightStateKey.IsSome
+               hasCollapsedKey = spec.CollapsedStateKey.IsSome
+               leftChildren = leftNodes |> List.map (renderChild ctx)
+               rightChildren = rightNodes |> List.map (renderChild ctx)
+               onResize = onResize
+               onToggleCollapse = onToggleCollapse |}
 
 let renderTabs
     (renderChild: ChildRenderer<'Msg>)

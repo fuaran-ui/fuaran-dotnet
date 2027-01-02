@@ -1514,21 +1514,161 @@ module LayoutPlan =
                            @ extra)
                           (children pc spec.Children) ])
 
+    /// Phase 3342 (D119) — pure resolved geometry and ARIA state for `SplitPanel`,
+    /// shared identically between client (`SplitPanelControl`) and server (`LayoutPlan.splitPanel`).
+    type SplitPanelResolved =
+        { IsInteractive: bool
+          MinWeight: float
+          MaxWeight: float
+          EffectiveWeight: float
+          Collapsed: bool
+          LeftWeight: float
+          RightWeight: float
+          PctMin: int
+          PctMax: int
+          PctNow: int }
+
+    let private isFiniteFloat (v: float) =
+        not (System.Double.IsNaN v) && not (System.Double.IsInfinity v)
+
+    let private pctOfWeight (w: float) : int =
+        int (System.Math.Floor(w * 100.0 + 0.5))
+
+    let resolveSplitPanel (sources: BindingSources) (spec: SplitPanelSpec<'Msg>) : SplitPanelResolved =
+        let isInteractive = spec.WeightStateKey.IsSome || spec.CollapsedStateKey.IsSome
+
+        if not isInteractive then
+            let w = max 0.0 (min 1.0 spec.Weight)
+
+            { IsInteractive = false
+              MinWeight = 0.05
+              MaxWeight = 0.95
+              EffectiveWeight = w
+              Collapsed = false
+              LeftWeight = w
+              RightWeight = 1.0 - w
+              PctMin = 5
+              PctMax = 95
+              PctNow = pctOfWeight w }
+        else
+            let rawMin =
+                match spec.MinWeight with
+                | Some v when isFiniteFloat v && v >= 0.05 && v <= 0.95 -> v
+                | _ -> 0.05
+
+            let rawMax =
+                match spec.MaxWeight with
+                | Some v when isFiniteFloat v && v >= 0.05 && v <= 0.95 -> v
+                | _ -> 0.95
+
+            let minW, maxW = if rawMin <= rawMax then rawMin, rawMax else 0.05, 0.95
+
+            let fallbackW = if isFiniteFloat spec.Weight then spec.Weight else 0.5
+
+            let rawWeight =
+                BindingResolver.readSplitPanelWeight sources spec.WeightStateKey
+                |> Option.filter isFiniteFloat
+                |> Option.defaultValue fallbackW
+
+            let effWeight = max minW (min maxW rawWeight)
+
+            let collapsed =
+                BindingResolver.readSplitPanelCollapsed sources spec.CollapsedStateKey
+                |> Option.defaultValue false
+
+            let leftW = if collapsed then 0.0 else effWeight
+            let rightW = if collapsed then 1.0 else 1.0 - effWeight
+
+            { IsInteractive = true
+              MinWeight = minW
+              MaxWeight = maxW
+              EffectiveWeight = effWeight
+              Collapsed = collapsed
+              LeftWeight = leftW
+              RightWeight = rightW
+              PctMin = pctOfWeight minW
+              PctMax = pctOfWeight maxW
+              PctNow = if collapsed then 0 else pctOfWeight effWeight }
+
     /// Two panes: the first child takes `Weight` (clamped to 0..1) of the row,
     /// the rest the remainder. Tolerant of any child count.
+    /// Phase 3342 (D119): when `WeightStateKey` or `CollapsedStateKey` is set,
+    /// renders the interactive `role="separator"` divider (and optional collapse
+    /// toggle) while keeping static `SplitPanel` 100% byte-identical.
     let splitPanel (pc: PlanContext<'Msg, 'E>) (spec: SplitPanelSpec<'Msg>) : Plan<'E> =
-        let weightLeft = max 0.0 (min 1.0 spec.Weight)
+        let resolved = resolveSplitPanel pc.Sources spec
 
         let left, right =
             match spec.Children with
             | [] -> [], []
             | a :: rest -> [ a ], rest
 
-        Plan.classChildren
-            "div"
-            Css.Class.LayoutSplitPanel
-            [ styled pc "split-left" Css.Class.SplitPaneLeft (Csp.Declarations.splitPane weightLeft) [] left
-              styled pc "split-right" Css.Class.SplitPaneRight (Csp.Declarations.splitPane (1.0 - weightLeft)) [] right ]
+        let leftClass =
+            if resolved.IsInteractive && resolved.Collapsed then
+                Css.Class.SplitPaneLeftCollapsed
+            else
+                Css.Class.SplitPaneLeft
+
+        let leftExtra =
+            if resolved.IsInteractive && resolved.Collapsed then
+                [ Prop.Attr("aria-hidden", "true") ]
+            else
+                []
+
+        let leftPane =
+            styled pc "split-left" leftClass (Csp.Declarations.splitPane resolved.LeftWeight) leftExtra left
+
+        let rightPane =
+            styled pc "split-right" Css.Class.SplitPaneRight (Csp.Declarations.splitPane resolved.RightWeight) [] right
+
+        if not resolved.IsInteractive then
+            Plan.classChildren "div" Css.Class.LayoutSplitPanel [ leftPane; rightPane ]
+        else
+            let outerClass =
+                if resolved.Collapsed then
+                    Css.Class.LayoutSplitPanelInteractiveCollapsed
+                else
+                    Css.Class.LayoutSplitPanelInteractive
+
+            let outerProps =
+                [ Prop.Attr("class", outerClass) ]
+                @ (if resolved.Collapsed then
+                       [ Prop.Attr("data-collapsed", "true") ]
+                   else
+                       [])
+
+            let divider =
+                Plan.element
+                    "div"
+                    [ Prop.Attr("class", Css.Class.SplitDivider)
+                      Prop.Attr("role", "separator")
+                      Prop.Attr("aria-orientation", "vertical")
+                      Prop.Attr("aria-valuemin", string resolved.PctMin)
+                      Prop.Attr("aria-valuemax", string resolved.PctMax)
+                      Prop.Attr("aria-valuenow", string resolved.PctNow)
+                      Prop.Attr("aria-label", "Resize panes")
+                      Prop.Attr("tabindex", "0") ]
+                    (Content.Children [])
+
+            let collapseToggle =
+                if spec.CollapsedStateKey.IsSome then
+                    [ Plan.element
+                          "button"
+                          [ Prop.Attr("class", Css.Class.SplitCollapseToggle)
+                            Prop.Attr("type", "button")
+                            Prop.Attr("aria-expanded", if resolved.Collapsed then "false" else "true")
+                            Prop.Attr(
+                                "aria-label",
+                                if resolved.Collapsed then
+                                    "Expand pane"
+                                else
+                                    "Collapse pane"
+                            ) ]
+                          (Content.Text(if resolved.Collapsed then "\u25B8" else "\u25C2")) ]
+                else
+                    []
+
+            Plan.element "div" outerProps (Content.Children([ leftPane; divider ] @ collapseToggle @ [ rightPane ]))
 
     /// The WAI-ARIA tabs pattern: a tablist of buttons (roving tabindex; a
     /// disabled tab is `aria-disabled` + `disabled` and attaches nothing) and

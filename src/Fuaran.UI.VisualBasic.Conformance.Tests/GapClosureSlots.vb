@@ -223,6 +223,28 @@ Module GapClosureSlots
         h.Check("3341: VB <Button split='true'> encodes both onClick and menu",
                 vbSplitBtn.Contains("""onClick""") AndAlso vbSplitBtn.Contains("""menu"":["), vbSplitBtn)
 
+        ' ── Phase 3342 — interactive resizable and collapsible SplitPanel (D119) ──
+        Dim vbStaticSplit = FuaranXml.Encode(
+            <SplitPanel id="sp-static">
+                <Text id="l" text="Left"/>
+                <Text id="r" text="Right"/>
+            </SplitPanel>)
+        Dim vbInteractiveSplit = FuaranXml.Encode(
+            <SplitPanel id="sp-int" weight-state-key="workbench.splitWeight" collapsed-state-key="workbench.navCollapsed" min-weight="0.2" max-weight="0.8">
+                <Text id="l2" text="Left"/>
+                <Text id="r2" text="Right"/>
+            </SplitPanel>)
+        h.Check("3342 control: static VB <SplitPanel> omits interactive keys and bounds",
+                Not vbStaticSplit.Contains("weightStateKey") AndAlso
+                Not vbStaticSplit.Contains("collapsedStateKey") AndAlso
+                Not vbStaticSplit.Contains("minWeight") AndAlso
+                Not vbStaticSplit.Contains("maxWeight"), vbStaticSplit)
+        h.Check("3342: VB <SplitPanel> interactive attributes reach the wire",
+                vbInteractiveSplit.Contains("""weightStateKey"":""workbench.splitWeight""") AndAlso
+                vbInteractiveSplit.Contains("""collapsedStateKey"":""workbench.navCollapsed""") AndAlso
+                vbInteractiveSplit.Contains("""minWeight"":0.2") AndAlso
+                vbInteractiveSplit.Contains("""maxWeight"":0.8"), vbInteractiveSplit)
+
     End Sub
 
 End Module

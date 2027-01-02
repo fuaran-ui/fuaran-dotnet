@@ -313,7 +313,7 @@ NodeKind =
 | Mount { capabilities:str[]; channel:GuestChannel; scopeId:str; inputs?:{ [key]:FragmentArg } }
 LayoutKind =
 | Box { children:Node[]; layout:BoxLayout; breakBefore?:bool; heading?:TextSource; keepTogether?:bool; keyBindings?:KeyBinding[]; role?:"Group"|"Section"|"Main"|"Navigation"|"Aside"|"Header"|"Footer"; themeScope?:{ [key]:str } }
-| SplitPanel { children:Node[]; weight:num }
+| SplitPanel { children:Node[]; weight:num; collapsedStateKey?:str; maxWeight?:num; minWeight?:num; weightStateKey?:str }
 | Tabs { children:Node[]; activeIndex?:Binding_int; activeTag?:Binding_str; orientation?:Orientation; tabHeaders?:TabHeader[]; tabTags?:str[] }
 | Stepper { children:Node[]; activeStep?:Binding_int }
 | SummaryList { children:Node[]; heading?:TextSource }

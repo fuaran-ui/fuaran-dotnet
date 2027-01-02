@@ -1666,7 +1666,21 @@ let rec private genLayoutKind (size: int) : Gen<NodeKind<obj>> =
           gen {
               let! weight = genFiniteFloat
               let! children = genChildren sub
-              return NodeKind.SplitPanel { Weight = weight; Children = children }
+              let! withWeightKey = genBool
+              let! withCollapsedKey = genBool
+              let! withBounds = genBool
+              let! minW = Gen.elements [ 0.1; 0.2; 0.25 ]
+              let! maxW = Gen.elements [ 0.75; 0.8; 0.9 ]
+
+              return
+                  NodeKind.SplitPanel
+                      { Defaults.splitPanel with
+                          Weight = weight
+                          Children = children
+                          WeightStateKey = if withWeightKey then Some "split.weight" else None
+                          CollapsedStateKey = if withCollapsedKey then Some "split.collapsed" else None
+                          MinWeight = if withBounds then Some minW else None
+                          MaxWeight = if withBounds then Some maxW else None }
           }
           gen {
               let! orientation = genOrientation

@@ -9,7 +9,14 @@ Friend Module LayoutMapping
     Friend Sub Register(d As Dictionary(Of String, Func(Of XElement, Csharp.FuaranNode)))
 
         d("SplitPanel") = Function(el) Csharp.Fuaran.SplitPanel(
-            New Csharp.SplitPanelOptions With {.Id = Attr(el, "id"), .Weight = AttrDouble(el, "weight", 0.5), .Children = Kids(el)})
+            New Csharp.SplitPanelOptions With {
+                .Id = Attr(el, "id"),
+                .Weight = AttrDouble(el, "weight", 0.5),
+                .WeightStateKey = OptStr(el, "weight-state-key"),
+                .CollapsedStateKey = OptStr(el, "collapsed-state-key"),
+                .MinWeight = OptDoubleAttr(el, "min-weight"),
+                .MaxWeight = OptDoubleAttr(el, "max-weight"),
+                .Children = Kids(el)})
 
         ' <Tabs> intentionally authors NO explicit tab headers/tags — labels are inferred
         ' from each child body's heading. FORWARD-COUPLING TRIPWIRE: if you add a

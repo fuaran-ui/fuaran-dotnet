@@ -1576,6 +1576,14 @@ grid '{nodeId}' declares invalid treegrid {field}: {problem} (Phase 3340, D117)
 button '{nodeId}' declares invalid action menu: {problem} (Phase 3341, D118)
 ```
 
+#### `FUARAN228` — Error
+
+`SplitPanelFieldInvalid` (Phase 3342)
+
+```text
+splitPanel '{nodeId}' declares invalid {field}: {problem} (Phase 3342, D119)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

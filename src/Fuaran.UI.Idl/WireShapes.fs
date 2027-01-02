@@ -346,6 +346,38 @@ let private written: (string * string * Rule option) list =
           plain "Link" [ "protection" ]
           plain "Mount" [ "capabilities"; "scopeId" ]
           plain "ScrollArea" [ "followEnd" ]
+          [ "SplitPanel",
+            "weightStateKey",
+            Some
+                { Reader = "NonHostStateKeyOption"
+                  Assign = None
+                  Refuse = None }
+            "SplitPanel",
+            "collapsedStateKey",
+            Some
+                { Reader = "NonHostStateKeyOption"
+                  Assign = None
+                  Refuse = None }
+            "SplitPanel",
+            "minWeight",
+            Some
+                { Reader = "SplitWeightBoundOption"
+                  Assign = None
+                  Refuse =
+                    Some(
+                        "x.IsSome && (x.Value > (spec.MaxWeight |> Option.defaultValue 0.95))",
+                        "SplitPanel 'minWeight' must not exceed 'maxWeight'"
+                    ) }
+            "SplitPanel",
+            "maxWeight",
+            Some
+                { Reader = "SplitWeightBoundOption"
+                  Assign = None
+                  Refuse =
+                    Some(
+                        "x.IsSome && ((spec.MinWeight |> Option.defaultValue 0.05) > x.Value)",
+                        "SplitPanel 'maxWeight' must not be less than 'minWeight'"
+                    ) } ]
           [ "Select",
             "multiple",
             Some

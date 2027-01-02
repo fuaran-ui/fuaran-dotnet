@@ -299,6 +299,36 @@ internal static class GapClosureSlots
         h.Check("3341: C# SplitButton encodes both onClick and menu",
             splitBtn.Contains("\"onClick\"") && splitBtn.Contains("\"menu\":["),
             splitBtn);
+
+        // ── Phase 3342 — interactive resizable and collapsible SplitPanel (D119) ─
+        var staticSplit = Fuaran.SplitPanel(new SplitPanelOptions
+        {
+            Id = "sp-static",
+            Weight = 0.5,
+            Children = [Fuaran.Text(new TextOptions { Id = "l", Text = "Left" }), Fuaran.Text(new TextOptions { Id = "r", Text = "Right" })],
+        }).Encode();
+        var interactiveSplit = Fuaran.SplitPanel(new SplitPanelOptions
+        {
+            Id = "sp-int",
+            Weight = 0.35,
+            WeightStateKey = "workbench.splitWeight",
+            CollapsedStateKey = "workbench.navCollapsed",
+            MinWeight = 0.2,
+            MaxWeight = 0.8,
+            Children = [Fuaran.Text(new TextOptions { Id = "l2", Text = "Left" }), Fuaran.Text(new TextOptions { Id = "r2", Text = "Right" })],
+        }).Encode();
+        h.Check("3342 control: static C# SplitPanel omits interactive keys and bounds",
+            !staticSplit.Contains("weightStateKey")
+            && !staticSplit.Contains("collapsedStateKey")
+            && !staticSplit.Contains("minWeight")
+            && !staticSplit.Contains("maxWeight"),
+            staticSplit);
+        h.Check("3342: C# SplitPanel interactive fields reach the wire",
+            interactiveSplit.Contains("\"weightStateKey\":\"workbench.splitWeight\"")
+            && interactiveSplit.Contains("\"collapsedStateKey\":\"workbench.navCollapsed\"")
+            && interactiveSplit.Contains("\"minWeight\":0.2")
+            && interactiveSplit.Contains("\"maxWeight\":0.8"),
+            interactiveSplit);
     }
 
     /// <summary>A minimal row type for the grid checks — the veneer's REQUIRED

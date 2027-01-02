@@ -3150,7 +3150,16 @@ let layoutKinds: IdlKind list =
       { Tag = "SplitPanel"
         Category = "Layout"
         Annotations = Annotations.Empty
-        Fields = [ req "children" (TList TNode); req "weight" TFloat ] }
+        // Phase 3342 (D119) — interactive resizable and collapsible SplitPanel.
+        // All four optional fields are `opt` (omitted when `None`) so every
+        // static SplitPanel document remains 100% byte-identical on the wire.
+        Fields =
+          [ req "children" (TList TNode)
+            req "weight" TFloat
+            opt "weightStateKey" TStr
+            opt "collapsedStateKey" TStr
+            opt "minWeight" TFloat
+            opt "maxWeight" TFloat ] }
       { Tag = "SummaryList"
         Category = "Layout"
         Annotations = Annotations.Empty
@@ -5330,6 +5339,14 @@ let private docs: (string * string) list =
       "The panes' content: the first child fills the first pane and the remaining children the second."
       "kind-field:SplitPanel.weight",
       "The first pane's share of the width, from 0 to 1 (clamped); the second pane takes the remainder."
+      "kind-field:SplitPanel.weightStateKey",
+      "Optional State key holding the live first-pane weight fraction on an interactive `SplitPanel`; must be non-blank and must not start with the host-reserved `host.` prefix. Omitted means weight is not persisted in State."
+      "kind-field:SplitPanel.collapsedStateKey",
+      "Optional State key holding a boolean indicating whether the first pane is collapsed on an interactive `SplitPanel`; must be non-blank and must not start with the host-reserved `host.` prefix. Omitted means no collapse toggle is rendered."
+      "kind-field:SplitPanel.minWeight",
+      "Optional finite lower clamp bound for interactive first-pane weight in `[0.05, 0.95]` (`minWeight <= maxWeight`). Defaults to `0.05` when omitted."
+      "kind-field:SplitPanel.maxWeight",
+      "Optional finite upper clamp bound for interactive first-pane weight in `[0.05, 0.95]` (`minWeight <= maxWeight`). Defaults to `0.95` when omitted."
       "kind:Stepper", "Layout kind (§4b): a step sequence whose children are the steps, one of them active."
       "kind-field:Stepper.activeStep", "The index of the active step. Omitted means a static `0`."
       "kind-field:Stepper.children", "The steps, in order."

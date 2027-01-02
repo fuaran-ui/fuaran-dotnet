@@ -184,6 +184,11 @@ let private schemaInexpressibleRejects: Set<string> =
           // rejects — missing `rowKeyField`, blank `parentKeyField`, blank `expandedStateKey`,
           // and `host.`-prefixed `expandedStateKey` — ARE schema-expressed and schema-rejected).
           "reject-datagrid-treegrid-same-parent-row-key"
+          // Phase 3342 (D119) — `minWeight <= maxWeight` is a cross-sibling numeric
+          // ordering constraint Draft 2020-12 cannot state (its four sibling rejects —
+          // blank key, `host.` weight key, `host.` collapsed key, and out-of-range
+          // bounds — ARE schema-expressed and schema-rejected).
+          "reject-splitpanel-min-gt-max"
           "reject-daterange-unordered"
           // Phase 2591 — a name unique across a list of records: `uniqueItems` compares whole
           // items, and two citations with one name differ in their references.

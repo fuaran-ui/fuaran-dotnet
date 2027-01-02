@@ -60,7 +60,7 @@ let members: Map<string, Map<string, Reach>> =
             "Select", Map.ofList [ "Affordance", Reach.Reached; "Disabled", Reach.Binding; "Groups", Reach.Reached; "Label", Reach.Reached; "Multiple", Reach.Reached; "OnChange", Reach.Excluded; "OnChangeMulti", Reach.Excluded; "Placeholder", Reach.Reached; "Source", Reach.Binding; "Value", Reach.Binding; "Values", Reach.Binding ]
             "Skeleton", Map.ofList [ "Rows", Reach.Reached ]
             "Sparkline", Map.ofList [ "Source", Reach.Binding ]
-            "SplitPanel", Map.ofList [ "Children", Reach.Excluded; "Weight", Reach.Reached ]
+            "SplitPanel", Map.ofList [ "Children", Reach.Excluded; "CollapsedStateKey", Reach.Reached; "MaxWeight", Reach.Reached; "MinWeight", Reach.Reached; "Weight", Reach.Reached; "WeightStateKey", Reach.Reached ]
             "Stepper", Map.ofList [ "ActiveStep", Reach.Binding; "Children", Reach.Excluded; "OnSelect", Reach.Excluded ]
             "SummaryList", Map.ofList [ "Children", Reach.Excluded; "Heading", Reach.Reached ]
             "Switch", Map.ofList [ "AutoAdvanceMs", Reach.Reached; "Cases", Reach.Excluded; "Default", Reach.Excluded; "On", Reach.Binding; "StateKey", Reach.Reached ]
@@ -434,6 +434,28 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryBool, v)
             |> Result.bind (fun x -> if not x && spec.Value.IsNone then Error "a single-select carries a value" else Ok x)
             |> Result.map (fun x -> NodeKind.Select { spec with Multiple = x; Value = (if x then None else spec.Value) })
+        )
+    | NodeKind.SplitPanel spec, "CollapsedStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryNonHostStateKeyOption, v)
+            |> Result.map (fun x -> NodeKind.SplitPanel { spec with CollapsedStateKey = x })
+        )
+    | NodeKind.SplitPanel spec, "MaxWeight" ->
+        Some(
+            read.Read(JsonDecode.Coerce.trySplitWeightBoundOption, v)
+            |> Result.bind (fun x -> if x.IsSome && ((spec.MinWeight |> Option.defaultValue 0.05) > x.Value) then Error "SplitPanel \u0027maxWeight\u0027 must not be less than \u0027minWeight\u0027" else Ok x)
+            |> Result.map (fun x -> NodeKind.SplitPanel { spec with MaxWeight = x })
+        )
+    | NodeKind.SplitPanel spec, "MinWeight" ->
+        Some(
+            read.Read(JsonDecode.Coerce.trySplitWeightBoundOption, v)
+            |> Result.bind (fun x -> if x.IsSome && (x.Value > (spec.MaxWeight |> Option.defaultValue 0.95)) then Error "SplitPanel \u0027minWeight\u0027 must not exceed \u0027maxWeight\u0027" else Ok x)
+            |> Result.map (fun x -> NodeKind.SplitPanel { spec with MinWeight = x })
+        )
+    | NodeKind.SplitPanel spec, "WeightStateKey" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryNonHostStateKeyOption, v)
+            |> Result.map (fun x -> NodeKind.SplitPanel { spec with WeightStateKey = x })
         )
     | NodeKind.Switch spec, "AutoAdvanceMs" ->
         Some(
