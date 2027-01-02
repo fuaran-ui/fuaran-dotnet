@@ -117,7 +117,18 @@ type LiveWsConfig<'Model, 'Msg> =
         /// Phase 3361 — shared per-instance connection, idle, heartbeat and
         /// outbound-queue limits (defaults to `LiveLimits.defaults`).
         Limits: LiveLimits
+        /// Phase 3271 — the `Fuaran.MVU.Remote.Channel` each built-in remote
+        /// session opens on (`RemoteSession.defaultChannel` by default). Setting
+        /// a channel whose `Anonymous` is `None` refuses unauthenticated
+        /// connections (`ResolvePrincipal` returning `""`) with HTTP `401`
+        /// pre-accept via `Session.Open` → `Refusal.Anonymous`.
+        Channel: Fuaran.MVU.Remote.Channel
         MakeSession: unit -> LiveSession<'Model, 'Msg>
+        /// Phase 3271 — per-connection opt-in hook receiving the resolved
+        /// principal and the freshly opened `RemoteSession` before it starts
+        /// serving inbound events (defaults to a no-op, matching
+        /// `LiveAppConfig.ConfigureConnection`).
+        ConfigureConnection: string -> RemoteSession<'Model, 'Msg> -> unit
     }
 
 /// Default WS path (`/live/ws`) + token mint path (`/live/ws-token`) + cookie
@@ -135,7 +146,9 @@ let defaultWsConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveWsCon
       AllowNonBrowserCallers = OriginPolicy.defaultPolicy.AllowNonBrowserCallers
       OnOriginRejected = ignore
       Limits = LiveLimits.defaults
-      MakeSession = makeSession }
+      Channel = RemoteSession.defaultChannel
+      MakeSession = makeSession
+      ConfigureConnection = fun _ _ -> () }
 
 /// Phase 2170 — `defaultWsConfig` for a host that maps with
 /// `mapFuaranLiveWebSocketAsync`. Every default is `defaultWsConfig`'s;
@@ -646,43 +659,72 @@ let private runOpener (opener: Opener) (ctx: HttpContext) (request: LiveConnecti
             return Faulted
     }
 
-/// The built-in connection over a freshly opened session (and its effect
-/// outbox, when the session's update returns awaited effects).
+/// The built-in remote session over a freshly opened `LiveSession` (and its
+/// effect outbox, when the session's update returns awaited effects).
 let private connectSession
+    (config: LiveWsConfig<'Model, 'Msg>)
     (request: LiveConnectionRequest)
     (session: LiveSession<'Model, 'Msg>)
     (outbox: EffectOutbox<'Msg> option)
-    : LiveHostConnection =
+    : Result<LiveHostConnection, LiveOpenRefusal> =
     let key = request.Key
-    let conn = LiveConnection(key, session, request.Channel)
+    let remotePrincipal = RemoteSession.principalOf request.Principal
 
-    match outbox with
-    | Some effects ->
-        conn.EnableEffects(
-            effects,
-            (fun ex -> eprintfn "[Fuaran] WebSocket live effect failed on conn %s: %s" key ex.Message),
-            request.Lifetime
+    match
+        RemoteSession.Open(
+            key,
+            session,
+            request.Channel,
+            remoteChannel = config.Channel,
+            principal = remotePrincipal,
+            suppressInitialBaseline = true,
+            queueCapacity = max 1 config.Limits.InboundQueueCapacity,
+            historyCapacity = max 0 config.Limits.ReplayHistoryCapacity,
+            startImmediately = false
         )
-    | None -> ()
+    with
+    | Error refusal -> Error(RemoteSession.toOpenRefusal refusal)
+    | Ok conn ->
+        request.Lifetime.Register(Action(fun () -> conn.Close())) |> ignore
 
-    // A client that reports a last-applied sequence is reconnecting, but not
-    // to this connection (its own was evicted, or another socket holds it):
-    // its DOM belongs to a session this one is not. Re-baseline it.
-    if request.LastSeq.IsSome then
-        conn.Rebaseline()
+        match outbox with
+        | Some effects ->
+            conn.EnableEffects(
+                effects,
+                (fun ex -> eprintfn "[Fuaran] WebSocket live effect failed on conn %s: %s" key ex.Message),
+                request.Lifetime
+            )
+        | None -> ()
 
-    LiveHostConnection.ofLiveConnection conn
+        config.ConfigureConnection request.Principal conn
+        conn.Start()
 
-/// The opener of the session-taking maps: await `openSession`, then build the
-/// built-in connection over the session it answers.
+        // A client that reports a last-applied sequence is reconnecting, but not
+        // to this connection (its own was evicted, or another socket holds it):
+        // its DOM belongs to a session this one is not. Re-baseline it unless
+        // `ConfigureConnection` already pushed a restored frame.
+        if request.LastSeq.IsSome && conn.Frame = 1L then
+            conn.Reattach(-1, ignore)
+
+        Ok(conn.ToHostConnection())
+
+/// The opener of the session-taking maps: admit the connection's principal on
+/// `config.Channel` first, await `openSession`, then open the `RemoteSession`.
 let private sessionOpener
+    (config: LiveWsConfig<'Model, 'Msg>)
     (openSession: CancellationToken -> Task<(LiveSession<'Model, 'Msg> * EffectOutbox<'Msg> option) option>)
     : Opener =
     fun ctx request ->
         task {
-            match! openSession ctx.RequestAborted with
-            | None -> return Aborted
-            | Some(session, outbox) -> return Opened(connectSession request session outbox)
+            match RemoteSession.principalOf request.Principal, config.Channel.Anonymous with
+            | None, None -> return Refused(RemoteSession.toOpenRefusal Fuaran.MVU.Remote.Refusal.Anonymous)
+            | _ ->
+                match! openSession ctx.RequestAborted with
+                | None -> return Aborted
+                | Some(session, outbox) ->
+                    match connectSession config request session outbox with
+                    | Ok conn -> return Opened conn
+                    | Error refusal -> return Refused refusal
         }
 
 /// Phase 3190 — the opener of `mapFuaranLiveWebSocketHostedWithRefusal`: await
@@ -927,7 +969,7 @@ let mapFuaranLiveWebSocket
     (app: IEndpointRouteBuilder)
     (config: LiveWsConfig<'Model, 'Msg>)
     : LiveConnectionRegistry<WsConnection> =
-    mapWith app config (sessionOpener (fun _ -> Task.FromResult(Some(config.MakeSession(), None))))
+    mapWith app config (sessionOpener config (fun _ -> Task.FromResult(Some(config.MakeSession(), None))))
 
 /// Phase 2170 — `mapFuaranLiveWebSocket` for a session factory that awaits.
 /// Identical endpoints, token binding and reconnect; the difference is that the
@@ -943,7 +985,7 @@ let mapFuaranLiveWebSocketAsync
     (config: LiveWsConfig<'Model, 'Msg>)
     (makeSession: AsyncSessionFactory<'Model, 'Msg>)
     : LiveConnectionRegistry<WsConnection> =
-    mapWith app config (sessionOpener (fun aborted -> AsyncSessionFactory.start aborted makeSession))
+    mapWith app config (sessionOpener config (fun aborted -> AsyncSessionFactory.start aborted makeSession))
 
 /// Phase 3119 — `mapFuaranLiveWebSocket` for a host that supplies the
 /// connection itself (a host that runs its own loop). Identical endpoints,

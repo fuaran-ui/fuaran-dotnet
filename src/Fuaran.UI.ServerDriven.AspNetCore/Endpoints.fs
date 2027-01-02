@@ -69,13 +69,22 @@ open Fuaran.UI.ServerDriven.Driver
 /// supplies its own stable secret.
 ///
 /// `ConfigureConnection` is the per-connection opt-in hook the host uses to call
-/// the `LiveConnection.Enable*` seams (`EnableFormValidation` / `EnableRouting` /
-/// `EnableDurability` / `EnableTelemetry`). It runs once on each freshly-built
-/// connection, before the first inbound event, and (Phase 211) receives the
+/// the `RemoteSession.Enable*` seams (`EnableFormValidation` / `EnableRouting` /
+/// `EnableDurability` / `EnableTelemetry`). It runs once on each freshly-opened
+/// remote session, before the first inbound event, and (Phase 211) receives the
 /// **resolved principal** so the host can thread it into durability
 /// (`conn.EnableDurability(store, userId = principal)`), stamping the audit
 /// journal's `OpRecord.UserId` with the real user instead of a placeholder.
 /// Defaults to a no-op (the plain 152 path).
+///
+/// `Channel` (Phase 3271) is the `Fuaran.MVU.Remote.Channel` each built-in
+/// remote session opens on (`RemoteSession.defaultChannel` by default, admitting
+/// anonymous visitors as `Principal.Foreign "anonymous"`). Setting a channel
+/// whose `Anonymous` is `None` (`Fuaran.MVU.Remote.Channel.named "..."`) causes
+/// `Session.Open` to refuse unauthenticated requests (`ResolvePrincipal`
+/// returning `""`) with `Refusal.Anonymous`, which the endpoint answers `401`
+/// pre-stream without invoking `MakeSession`, setting a cookie, or registering
+/// a connection.
 /// `MaxBodyBytes` (Phase 787) caps ONE inbound POST body. Phase 211 introduced
 /// this cap as a literal inside the handler; it is a config field now for the
 /// same reason `LiveWsConfig` carries one — a budget written inside a handler
@@ -107,8 +116,9 @@ type LiveAppConfig<'Model, 'Msg> =
       AllowNonBrowserCallers: bool
       OnOriginRejected: OriginRefusal -> unit
       Limits: LiveLimits
+      Channel: Fuaran.MVU.Remote.Channel
       MakeSession: unit -> LiveSession<'Model, 'Msg>
-      ConfigureConnection: string -> LiveConnection<'Model, 'Msg> -> unit }
+      ConfigureConnection: string -> RemoteSession<'Model, 'Msg> -> unit }
 
 /// The default principal resolver: the authenticated user's name, or `""` when
 /// the request is unauthenticated (no auth layered, or auth fail-open). Null-safe
@@ -133,6 +143,7 @@ let defaultConfig (makeSession: unit -> LiveSession<'Model, 'Msg>) : LiveAppConf
       AllowNonBrowserCallers = OriginPolicy.defaultPolicy.AllowNonBrowserCallers
       OnOriginRejected = ignore
       Limits = LiveLimits.defaults
+      Channel = RemoteSession.defaultChannel
       MakeSession = makeSession
       ConfigureConnection = fun _ _ -> () }
 
@@ -357,15 +368,15 @@ let private runOpener (opener: Opener) (ctx: HttpContext) (request: LiveConnecti
             return Faulted
     }
 
-/// The built-in connection over a freshly opened session (and its effect
-/// outbox, when the session's update returns awaited effects).
+/// The built-in remote session over a freshly opened `LiveSession` (and its
+/// effect outbox, when the session's update returns awaited effects).
 let private connectSession
     (config: LiveAppConfig<'Model, 'Msg>)
     (ctx: HttpContext)
     (request: LiveConnectionRequest)
     (made: LiveSession<'Model, 'Msg>)
     (outbox: EffectOutbox<'Msg> option)
-    : LiveHostConnection * (int -> unit) =
+    : Result<LiveHostConnection * (int -> unit), LiveOpenRefusal> =
     let connId = request.Key
 
     // Phase 212 — denials are recorded by default. Compose a logging sink onto
@@ -408,42 +419,60 @@ let private connectSession
                             logReject reason
                             hostOnReject reason } }
 
-    // The connection outlives the stream that opened it (Phase 1928): it is
-    // built over the relay a reconnecting stream re-attaches to, and its
-    // effects run for the CONNECTION's lifetime, which ends when the registry
-    // evicts it — not when this request does.
-    let conn = LiveConnection(connId, session, request.Channel)
+    let remotePrincipal = RemoteSession.principalOf request.Principal
 
-    match outbox with
-    | Some effects -> conn.EnableEffects(effects, logEffectFault, request.Lifetime)
-    | None -> ()
+    match
+        RemoteSession.Open(
+            connId,
+            session,
+            request.Channel,
+            remoteChannel = config.Channel,
+            principal = remotePrincipal,
+            suppressInitialBaseline = true,
+            queueCapacity = max 1 config.Limits.InboundQueueCapacity,
+            historyCapacity = max 0 config.Limits.ReplayHistoryCapacity,
+            startImmediately = false
+        )
+    with
+    | Error refusal -> Error(RemoteSession.toOpenRefusal refusal)
+    | Ok conn ->
+        request.Lifetime.Register(Action(fun () -> conn.Close())) |> ignore
 
-    // Host opt-in seams (form validation / routing / durability / telemetry),
-    // applied before the connection sees its first event. The resolved
-    // principal is threaded in (Phase 211) so the host can attribute the
-    // durability journal to the real user.
-    config.ConfigureConnection request.Principal conn
+        match outbox with
+        | Some effects -> conn.EnableEffects(effects, logEffectFault, request.Lifetime)
+        | None -> ()
 
-    // A client that reports a last-applied sequence is reconnecting, but not to
-    // this connection: its DOM belongs to a session this one is not. Re-baseline
-    // it on this session rather than patch a DOM the server does not describe —
-    // unless the host already did (`ResumeFrom` in `ConfigureConnection`).
-    if request.LastSeq.IsSome && conn.Sequence = 0 then
-        conn.Rebaseline()
+        // Host opt-in seams (form validation / routing / durability / telemetry),
+        // applied before the session sees its first event.
+        config.ConfigureConnection request.Principal conn
+        conn.Start()
 
-    LiveHostConnection.ofLiveConnection conn, (fun lastSeq -> conn.Resync lastSeq |> ignore)
+        // A client that reports a last-applied sequence is reconnecting, but not to
+        // this connection: its DOM belongs to a session this one is not. Re-baseline
+        // it on this session rather than patch a DOM the server does not describe —
+        // unless the host already pushed a restored frame (`ResumeFrom`).
+        if request.LastSeq.IsSome && conn.Frame = 1L then
+            conn.Reattach(-1, ignore)
 
-/// The opener of the session-taking maps: await `openSession`, then build the
-/// built-in connection over the session it answers.
+        Ok(conn.ToHostConnection(), (fun lastSeq -> conn.Reattach(lastSeq, ignore)))
+
+/// The opener of the session-taking maps: admit the connection's principal on
+/// `config.Channel` first, await `openSession`, then open the `RemoteSession`.
 let private sessionOpener
     (config: LiveAppConfig<'Model, 'Msg>)
     (openSession: CancellationToken -> Task<(LiveSession<'Model, 'Msg> * EffectOutbox<'Msg> option) option>)
     : Opener =
     fun ctx request ->
         task {
-            match! openSession ctx.RequestAborted with
-            | None -> return Aborted
-            | Some(made, outbox) -> return Opened(connectSession config ctx request made outbox)
+            match RemoteSession.principalOf request.Principal, config.Channel.Anonymous with
+            | None, None -> return Refused(RemoteSession.toOpenRefusal Fuaran.MVU.Remote.Refusal.Anonymous)
+            | _ ->
+                match! openSession ctx.RequestAborted with
+                | None -> return Aborted
+                | Some(made, outbox) ->
+                    match connectSession config ctx request made outbox with
+                    | Ok opened -> return Opened opened
+                    | Error refusal -> return Refused refusal
         }
 
 /// Phase 3190 — the opener of `mapFuaranLiveHostedWithRefusal`: await the

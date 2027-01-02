@@ -372,11 +372,12 @@ status, and `OnOriginRejected` reasons on every case.
 
 ### Attributed durability – the journal names the real user
 
-`LiveConnection.EnableDurability(store, ?userId, …)` already stamps every
+`RemoteSession.EnableDurability(store, ?userId, …)` stamps every
 journaled `OpRecord.UserId`; the gap was that the ASP.NET wiring had no principal
 to pass, so the hash-chained audit trail recorded the placeholder
-`"server-driven"` for everyone. `LiveAppConfig.ConfigureConnection` now receives
-the **resolved principal** as its first argument, so the host threads it in:
+`"server-driven"` for everyone. `LiveAppConfig.ConfigureConnection` (and
+`LiveWsConfig.ConfigureConnection`) receives the **resolved principal** as its
+first argument, so the host threads it in:
 
 ```fsharp
 let makeSession () = Driver.init (DriverServices.create renderFragment) update view initialModel
@@ -415,7 +416,7 @@ and the wire format are unchanged.
 ### The always-on reject sink – `DriverServices.OnReject`
 
 `DriverServices` carries an `OnReject : RejectReason -> unit` seam.
-`LiveConnection.Handle` emits **every** rejected step through it – independent
+`RemoteSession` emits **every** rejected step through it – independent
 of the `EnableTelemetry` opt-in – so a forged-node / dispatch-denied event is
 recorded by default, not only when interaction telemetry happens to be on.
 `DriverServices.create` defaults it to no-op (the transport-free core has
@@ -435,10 +436,13 @@ unbounded memory-growth vectors. All three are now capped:
 |---|---|---|
 | SSE frame queue (`SseChannel`) | `SseDefaults.FrameQueueCapacity` = **256 frames** | the channel **closes** – the drain loop ends the stream; `EventSource` auto-reconnects with `Last-Event-ID`, re-attaches to its connection and is replayed the missed frames (a clean reconnect-replay, not silent frame loss – Phase 1928) |
 | WS frame queue (`WsChannel`) | `WsDefaults.FrameQueueCapacity` = **256 frames** | the channel **closes** – the send pump ends and the socket closes; the client's WS adapter reconnects with `?lastSeq=`, re-attaches to its connection and is replayed the missed frames (the same stalled-reader guard as `SseChannel`, and the same re-attach – Phase 2819) |
-| Reconnect-replay buffer (`LiveConnection`) | `LiveConnectionDefaults.ReplayBufferCapacity` = **512 frames** | the **oldest** frame is evicted; a client re-attaching from behind the retained window is re-baselined with one full-document frame of its session (Phase 1928 – see [Reconnection + replay](#reconnection--replay)); the Phase 155 durable journal is the recovery across a restart |
+| Inbound fixed ring (`RemoteSession` / `Fuaran.MVU.Kernel.FixedRing`) | `LiveLimits.defaultInboundQueueCapacity` = **64 envelopes** | `Fuaran.MVU.Remote.Session` refuses with `Refusal.QueueFull` → `LiveAdmission.Refused` (HTTP **429** on SSE+POST, close **1013** on WebSocket, keeping the connection registered for reconnect) |
+| Reconnect resync history (`RemoteSession` / `Fuaran.MVU.Remote.Session`) | `LiveLimits.defaultReplayHistoryCapacity` = **512 view frames** | the **oldest** view frame is evicted; a client re-attaching from behind the retained window is re-baselined with one full-document `Baseline` frame of its session, and client effects are never replayed (Phase 3271 – see [Reconnection + replay](#reconnection--replay)) |
 
-All three caps are per-channel/per-connection overridable (`SseChannel(capacity =
-…)`, `WsChannel(capacity = …)`, `LiveConnection(…, replayBufferCapacity = …)`). **Semantically-tightening
+All four caps are configurable through `LiveLimits` (`Limits.OutboundQueueCapacity`,
+`Limits.InboundQueueCapacity`, `Limits.ReplayHistoryCapacity`) or per-channel/per-session
+constructors (`SseChannel(capacity = …)`, `WsChannel(capacity = …)`,
+`RemoteSession(…, historyCapacity = …, queueCapacity = …)`). **Semantically-tightening
 note:** a queue this deep means the reader is stalled, not slow – a stalled SSE
 connection is now *closed* (forcing a clean reconnect) where it previously grew
 server memory unbounded. The G2 budget bounds compute per interaction; these
@@ -460,6 +464,8 @@ protection posture.
 | `IdleTimeout` | **2 minutes** | Prior WebSocket default; reclaims quiet connections with no inbound client event and no outbound application frame (`TimeSpan.Zero` or negative disables) |
 | `HeartbeatInterval` | **30 seconds** | Strictly below common 60-second proxy / load-balancer idle timeouts and below the 2-minute `IdleTimeout` (`TimeSpan.Zero` or negative disables) |
 | `OutboundQueueCapacity` | **256** | Matches `SseDefaults.FrameQueueCapacity` and `WsDefaults.FrameQueueCapacity`; closes a stalled reader's stream/socket on overflow so the client reconnect-replays |
+| `InboundQueueCapacity` | **64** | Sizes each built-in `RemoteSession`'s `Fuaran.MVU.Kernel.FixedRing` (`Remote.Capacity`); full ring answers `429` on SSE+POST and closes `1013` on WebSocket |
+| `ReplayHistoryCapacity` | **512** | Sizes each built-in `RemoteSession`'s `Fuaran.MVU.Remote.Session` view-frame resync ring (`Remote.History`) |
 
 **Per-instance scope.** Every counter in `LiveLimits` counts active connections
 inside **one process instance**. Cross-instance (cluster-wide) limits across
@@ -552,7 +558,8 @@ maturity. SSE+POST is the default for four *durable* reasons:
    inside the socket loop.
 3. **Browser-native reconnect that maps 1:1 onto the journal.** `EventSource`
    auto-reconnects and replays `Last-Event-ID`; set the SSE event `id:` to the
-   `Frame.Seq` and reconnect-replay against `LiveConnection.Resync` is nearly
+   `Frame.Seq` and reconnect-replay against `RemoteSession.Reattach`
+   (`Fuaran.MVU.Remote.Request.Resync`) is nearly
    free. WS has no built-in reconnect – the client hand-rolls its backoff and
    sends its last-applied `seq` itself; the server half (re-attach, replay or
    re-baseline) is the same as SSE's since Phase 2819.
@@ -567,8 +574,10 @@ pointer-move, live cursors) WS is materially faster. → Default SSE+POST; reach
 for WS when a *measured* interaction pattern needs the latency. The seam makes
 that a swap, not a rewrite – not a one-way door.
 
-> **Status:** shipped – the seam, the in-memory reference channel, the
-> `LiveConnection` glue, the transport-agnostic reconnect replay (`Resync`), and
+> **Status:** shipped – the seam, the in-memory reference channel,
+> `RemoteSession` + `RemoteFrame` over `Fuaran.MVU.Remote.Session` (Phase 3271,
+> `docs/DECISIONS.md` D116), transport-agnostic reconnect resync (`Reattach` /
+> `Request.Resync`), and
 > **both backends**: `Fuaran.UI.ServerDriven.AspNetCore` (SSE+POST, verified
 > end-to-end via `samples/server-driven`) and `Fuaran.UI.ServerDriven.WebSocket`.
 
@@ -576,12 +585,25 @@ that a swap, not a rewrite – not a one-way door.
 
 ## Reconnection + replay
 
-`LiveConnection` buffers each pushed `Frame` (bounded – Phase 212: at
-`LiveConnectionDefaults.ReplayBufferCapacity` the oldest frame evicts) and
-exposes `Resync(lastSeq)`, which re-pushes the retained frames newer than the
-client's last-applied `Seq`. The session model already survives a transport
-drop in the `LiveConnection`; `Resync` recovers the unacknowledged frames.
-Implemented **once in the core**, against the seam – both backends share it.
+Every built-in server-driven session is a `Fuaran.MVU.Remote.Session` over a
+`Fuaran.MVU.Runtime` (`RemoteSession`, Phase 3271; `docs/DECISIONS.md` D116).
+`Fuaran.UI.ServerDriven` holds no sequence counter, no inbound queue, and no
+replay buffer of its own:
+
+- **View frames and client effects.** `Fuaran.MVU.Remote.Session` numbers view
+  frames sequentially from `1` (`Baseline(1)` at boot — suppressed on the wire
+  for fresh SSR opens where `LastSeq = None` and pushed at `Seq = 1` when
+  `LastSeq.IsSome` — followed by `Patch(2)`, `Patch(3)`, … for non-empty view
+  diffs). Client effects travel separately through `Session.Effect` (`Patches =
+  []`, `Effects = [ eff ]`, tagged with the last view `Seq`) and are neither
+  numbered as view frames nor stored in the resync history, so a reconnect
+  resync **never** re-executes a client effect (P16).
+- **Bounded resync ring (`Request.Resync`).** `Fuaran.MVU.Remote.Session`
+  retains the newest `Limits.ReplayHistoryCapacity` (`512` by default) view
+  frames in a `Fuaran.MVU.Kernel.FixedRing`, and `RemoteSession.Reattach`
+  delegates catch-up to `Request.Resync`. Implemented **once in
+  `Fuaran.MVU.Remote`**, projected once via `RemoteFrame.toWireFrame` – both
+  backends share it.
 
 ### What the SSE backend does on a reconnect (Phase 1928)
 
@@ -600,13 +622,13 @@ its lifetime ended – which is also what stops its awaited-effect runner (Phase
 `Last-Event-ID`. A GET carrying it **re-attaches** when the correlation cookie
 re-verifies against *this* request's principal (Phase 211) and the id it binds
 (scoped by the tab, below) names a registered connection. No session is minted
-for it; the client gets the session it had. `LiveConnection.Reattach` then runs
-under the connection's gate, so no step interleaves:
+for it; the client gets the session it had. `RemoteSession.Reattach` then runs
+under the session's lock, so no step interleaves:
 
-| The client's `Last-Event-ID` | What it gets (`ResyncOutcome`) |
+| The client's `Last-Event-ID` | What `Fuaran.MVU.Remote.Session` sends |
 |---|---|
-| inside the retained window | `Replayed n` – exactly the frames it missed, in order |
-| behind the window (its missed frames were evicted), or a sequence this connection never pushed | `Rebaselined` – one full-document `ReplaceFragment` of the root, from the connection's **current** session, under the next `Seq` |
+| inside the retained view-frame ring | the missed `Frame.Patch` view frames (`Seq > lastSeq`), in order, with zero client effects |
+| behind the retained ring, ahead of `Session.Frame`, or negative | one full-document `Frame.Baseline` (`ReplaceFragment` of the root) from the session's **current** tree, at `Session.Frame`, with zero client effects |
 
 Never a partial replay: a replay with a hole in it would patch a DOM the server
 no longer describes. A re-baseline keeps the model – the client adopts the
@@ -619,9 +641,9 @@ last-applied sequence, that fresh connection also re-baselines it (unless the
 host already did, with `ResumeFrom` in `ConfigureConnection` – the durable
 path below), so a client is never left patching a DOM from another session.
 
-**Serialisation.** `Handle`, `Resync`, `Reattach`, `Rebaseline`, `ResumeFrom`
-and an effect's fed-back message all run under one per-connection gate (the
-invariant is stated once, on `LiveConnection`). Two POSTs that overlap on one
+**Serialisation.** `Receive`, `Handle`, `Reattach`, `ResumeFrom`
+and an effect's fed-back message all run under one per-session lock on
+`RemoteSession` (`Threads.Checked` on `Fuaran.MVU.Remote.Session`). Two POSTs that overlap on one
 connection – HTTP/2, or two quick fetches – are stepped one after the other:
 each frame gets its own `Seq`, and neither step's transition is lost.
 
@@ -666,7 +688,7 @@ host can swap SSE for WebSocket and get one answer to what survives a reconnect.
   browser `WebSocket` can set no header.
 - **An upgrade carrying `lastSeq` re-attaches** when its cookie re-verifies
   against the request's principal and the id it binds (scoped by the tab) names
-  a registered connection: `LiveConnection.Reattach` replays or re-baselines it,
+  a registered connection: `RemoteSession.Reattach` replays or re-baselines it,
   exactly as in the table above. One that cannot re-attach opens a fresh session,
   re-baselined. A cookie presented under another principal is refused `401`
   before any socket is accepted, and re-attaches nothing.
@@ -694,7 +716,7 @@ durable store survives a restart and crosses nodes.
 
 A host that runs its own loop – it steps a runtime of its own and pushes frames
 it lowered itself – needs the transport's admission without the built-in
-`LiveConnection`. Each transport has hosted entries for this:
+`RemoteSession`. Each transport has hosted entries for this:
 `mapFuaranLiveHosted` / `mapFuaranLiveHostedWithRefusal` (SSE+POST, over
 `LiveAppConfig`) and `mapFuaranLiveWebSocketHosted` /
 `mapFuaranLiveWebSocketHostedWithRefusal` (over `LiveWsConfig`). Each takes the
@@ -748,8 +770,12 @@ code runs.
 There is one body per transport: `mapFuaranLive`, `mapFuaranLiveAsync`,
 `mapFuaranLiveHosted`, `mapFuaranLiveWebSocket`, `mapFuaranLiveWebSocketAsync`
 and `mapFuaranLiveWebSocketHosted` share the same per-transport pipeline as the
-refusing hosted entries (`LiveHostConnection.ofLiveConnection` wraps the
-built-in connection and always answers `Accepted`). What a hosted connection
+refusing hosted entries (`RemoteSession.ToHostConnection` presents the built-in
+remote session as a `LiveHostConnection`, answering `LiveAdmission.Refused` when
+its `Fuaran.MVU.Kernel.FixedRing` is full; `LiveAppConfig.Channel` and
+`LiveWsConfig.Channel` configure the `Fuaran.MVU.Remote.Channel`, refusing
+unauthenticated requests with **401** pre-stream / pre-accept when `Anonymous`
+is `None`). What a hosted connection
 then does with an event is host code: none of the driver's guarantees (the
 declared update, the effect gate, G1 validation) apply to it. The rulings are
 `docs/DECISIONS.md` D76 and D115; `src/Fuaran.UI.ServerDriven.AspNetCore/README.md`
@@ -761,7 +787,7 @@ covers the WebSocket entry.
 ## Per-connection lifecycle + the single-instance boundary
 
 The session model lives in **server memory keyed by connection id** – one
-`LiveConnection` per live connection, holding one evolving `Model`. This is a
+`RemoteSession` per live connection, hosting one `Fuaran.MVU.Runtime`. This is a
 **single-instance assumption**: a multi-node host needs sticky sessions (route a
 connection's events to the node holding its session) or a shared session store
 (rehydrate the model on any node). Don't silently assume single-node – flag it at
@@ -803,7 +829,7 @@ the persisted `StreamId`). Two factories:
 
 ### Wiring a connection
 
-`LiveConnection.EnableDurability(store, ?sessionId, ?checkpointEvery, ?userId,
+`RemoteSession.EnableDurability(store, ?sessionId, ?checkpointEvery, ?userId,
 ?clock)` turns it on **non-breakingly** – a connection constructed the 152 way
 behaves exactly as before until you call it. When on, every applied step is
 journaled (the durable journal advances in lock-step with the host's own
@@ -824,15 +850,18 @@ recomputed `Hash`) – both *before* the apply engine runs – then folds the ta
 A tampered snapshot or a forked / corrupt segment surfaces an explicit
 `SessionReconstructError` (`SnapshotHashMismatch` / `JournalIntegrity` /
 `ReplayFailed`), never a silent bad resume. The returned `(tree, sequence,
-headHash)` feeds `LiveConnection.ResumeFrom`, which re-baselines the connection
-and pushes a single full-document resync `Frame` so the reconnecting client
+headHash)` feeds `RemoteSession.ResumeFrom`, which restores the rendered tree
+and pushes a single full-document baseline `Frame` so the reconnecting client
 adopts the exact current DOM.
 
-> **Tree vs model.** Reconstruction restores the **rendered tree** (the client
-> DOM). For the **bounded driver** (the generated-app path, where state is data)
-> the store is fully reconstructable. For the hand-authored `'Model` driver the
-> model is host-owned and not generically serialisable, so the host re-binds it
-> on resume; the client DOM is correct either way.
+> **Tree vs model (`docs/DECISIONS.md` D116 (c)).** `SessionStore` stays
+> tree-level here: reconstruction restores the **rendered tree** (`Node<'Msg>`),
+> not the hand-authored `'Model` (which carries no generic wire codec). Because
+> a session restored via tree-only `RemoteSession.ResumeFrom` holds a fresh
+> initial `'Model`, `RemoteSession` **refuses subsequent inbound events**
+> (`Refusal.Rejected`, closing the live channel so SSE answers `410 Gone` and
+> WebSocket closes `4410`) rather than folding an event into a fresh `'Model`
+> over a restored tree; the client starts a fresh session when it interacts.
 
 ### Deployment shapes
 
@@ -920,7 +949,7 @@ construction (that's what `Local` means), so it never round-trips per keystroke.
    cross-field choreography.
 
 The buffer-flush composes with the Phase 156 validation half above
-(`LiveConnection.EnableFormValidation`): on a valid submit the buffers commit and
+(`RemoteSession.EnableFormValidation`): on a valid submit the buffers commit and
 the stale `data-fuaran-field-error` attributes clear; on an invalid submit the
 field-error patches surface and **no** buffer is committed (the mutation is
 suppressed). Both address fields by the `data-fuaran-field` marker. The worked
@@ -983,7 +1012,7 @@ commit boundary – remains the 152 form-policy follow-on; Phase 156 specifies t
 
 ### Wiring
 
-`LiveConnection.EnableFormValidation(validator)` is non-breaking – off until
+`RemoteSession.EnableFormValidation(validator)` is non-breaking – off until
 called, so a connection without it submits exactly as the 152 path. The pure
 `FormValidation.stepWithValidation validator session ev` is the directly-testable
 core both the connection and a custom host use.
@@ -1031,7 +1060,7 @@ pass through one shared route-to-resolver function (`Navigation.stepRoute`):
    is put to `CanDispatch` as `Action.Navigate(TextSource.Literal safeRoute,
    NavigateTarget.Self)`. A policy refusal records `RejectReason.DispatchDenied`
    (with the query-scrubbed route description), invokes `Driver.recordRejection`
-   (and `OnReject` via `LiveConnection`), leaves the session tree unchanged,
+   (and `OnReject` via `RemoteSession`), leaves the session tree unchanged,
    emits no patches or effects, and never calls the resolver – identical to a
    refused `Action.Navigate`.
 4. **Host route resolution (`resolveNav`):** only a route that passed both
@@ -1047,7 +1076,7 @@ that first paint through (`None` → the host's 404), so there are no
 
 ### Wiring
 
-`LiveConnection.EnableRouting(resolver)` layers routing over the (optionally
+`RemoteSession.EnableRouting(resolver)` layers routing over the (optionally
 form-validating) step – non-breaking, off until called. The pure
 `Navigation.resolveNav` / `Navigation.stepWithRouting` are the directly-testable
 core. (In-place swap re-baselines the session's `Tree`; on the hand-authored
@@ -1099,7 +1128,7 @@ reference CSS; no new packages.
   contract" above); `DomPatchCorpusTests` reads it, and the `DomPatchCorpus`
   `Build.fs` target runs it as a standalone CI gate (the DomPatch analogue of
   Phase 142's `SsrParity`). Cheap guard against silent patch-lowering drift.
-- **QW7 – per-interaction telemetry.** `LiveConnection.EnableTelemetry(sink)`
+- **QW7 – per-interaction telemetry.** `RemoteSession.EnableTelemetry(sink)`
   records `{ node, event, op/patch/effect counts, patch bytes, rejected }` per
   interaction to an `IInteractionTelemetrySink` (a ServerDriven-local seam – the
   shipped `IFuaranTelemetrySink` records the apply-engine's vocabulary, not a
@@ -1124,7 +1153,7 @@ reference CSS; no new packages.
 > in `Fuaran.UI.ServerDriven`. See `STABILITY.md`, "Recorded breaking change —
 > 0.25.0".
 
-The driver above (`Driver` / `LiveConnection`) runs a **hand-authored** Elmish
+The driver above (`Driver` / `RemoteSession`) runs a **hand-authored** Elmish
 `(Model, update, view)` loop on the server. But an AI-generated app has **no
 hand-authored `update` / `'Msg` / `view`** – it is an **AI-emitted, wire-decoded
 `Node<obj>` tree**. `BoundedDriver` is the second driver mode for that case: the
@@ -1211,7 +1240,7 @@ recurring.
 > the bounded path inherits the floor in *Form / input / local-state policy*
 > above (the flushed value arrives as the input event → `SetState`); the explicit
 > buffer-seeding protocol lands with the form sample. The `BoundedConnection`
-> channel glue (the bounded analogue of `LiveConnection`) **has shipped** – as it
+> channel glue (the bounded analogue of `RemoteSession`) **has shipped** – as it
 > predicted, `step` was transport-shaped already, so it was glue and not new
 > design. It lives with the driver it sequences rather than here: the bounded
 > driver moved out of this repository, and the package holding it consumes this

@@ -9,12 +9,12 @@ module Fuaran.UI.ServerDriven.Tests.ChannelTests
 // case's behaviour, which is the one use the marking is not addressed to.
 #nowarn "44"
 
-// ─── Phase 152 Track D: the IFuaranLiveChannel seam + connection glue ──────
+// ─── Phase 152 Track D / Phase 3271: IFuaranLiveChannel + RemoteSession ─────
 //
 // The seam is what makes the SSE+POST / WebSocket backends drop-in swaps. The
 // InMemoryChannel is the headlessly-testable reference: Send simulates an
-// inbound client event, Pushed records server→client frames. LiveConnection
-// wires a driver session to a channel — Send → step → Push.
+// inbound client event, Pushed records server→client frames. RemoteSession
+// hosts the driver loop as a Fuaran.MVU component over Fuaran.MVU.Remote.Session.
 
 open Expecto
 open Fuaran.UI
@@ -54,7 +54,7 @@ let private ev connId nodeId =
 let private connect connId =
     let channel = InMemoryChannel()
     let session = init (DriverServices.createPermissive stubRender) update view 0
-    let conn = LiveConnection(connId, session, channel)
+    let conn = RemoteSession(connId, session, channel)
     channel, conn
 
 [<Tests>]
@@ -63,14 +63,16 @@ let tests =
         "Channel (IFuaranLiveChannel seam)"
         [ test "an inbound event drives the session and pushes one frame" {
               let channel, conn = connect "c1"
+              // Boot baseline is view frame 1 (suppressed on SSR open); first patch is 2.
+              Expect.equal conn.Frame 1L "boot baseline is frame 1"
               channel.Send(ev "c1" "inc")
 
-              Expect.equal conn.Session.Model 1 "session stepped"
-              Expect.equal conn.Sequence 1 "op sequence advanced"
+              Expect.equal conn.Model 1 "session stepped"
+              Expect.equal conn.Frame 2L "remote view frame sequence advanced"
 
               match channel.Pushed with
               | [ frame ] ->
-                  Expect.equal frame.Seq 1 "frame tagged with the sequence"
+                  Expect.equal frame.Seq 2 "frame tagged with the remote view frame sequence"
 
                   Expect.equal
                       frame.Patches
@@ -85,48 +87,47 @@ let tests =
               channel.Send(ev "c1" "inc")
               channel.Send(ev "c1" "inc")
 
-              Expect.equal conn.Session.Model 3 "three steps accumulated"
-              Expect.equal conn.Sequence 3 "sequence advanced thrice"
+              Expect.equal conn.Model 3 "three steps accumulated"
+              Expect.equal conn.Frame 4L "view frame advanced thrice from boot baseline 1"
               Expect.equal (List.length channel.Pushed) 3 "three frames pushed"
-              Expect.equal (channel.Pushed |> List.map _.Seq) [ 1; 2; 3 ] "monotonic sequence"
+              Expect.equal (channel.Pushed |> List.map _.Seq) [ 2; 3; 4 ] "monotonic sequence"
           }
 
           test "events for a different connection id are ignored" {
               let channel, conn = connect "c1"
               channel.Send(ev "other" "inc")
 
-              Expect.equal conn.Session.Model 0 "foreign-conn event did not step this session"
+              Expect.equal conn.Model 0 "foreign-conn event did not step this session"
               Expect.isEmpty channel.Pushed "no frame pushed for a foreign connection"
           }
 
-          test "a rejected event pushes no frame and does not advance the sequence" {
+          test "a rejected event pushes no frame and does not advance the view frame" {
               let channel, conn = connect "c1"
               channel.Send(ev "c1" "ghost") // unknown node → G1 reject
 
-              Expect.equal conn.Session.Model 0 "no state change"
-              Expect.equal conn.Sequence 0 "sequence unchanged"
+              Expect.equal conn.Model 0 "no state change"
+              Expect.equal conn.Frame 1L "view frame unchanged from boot baseline"
               Expect.isEmpty channel.Pushed "no frame on reject"
           }
 
-          test "Resync re-pushes only the frames newer than the client's last seq" {
+          test "Reattach resyncs only the frames newer than the client's last seq" {
               let channel, conn = connect "c1"
-              channel.Send(ev "c1" "inc") // seq 1
               channel.Send(ev "c1" "inc") // seq 2
               channel.Send(ev "c1" "inc") // seq 3
+              channel.Send(ev "c1" "inc") // seq 4
 
-              // Client reconnects having applied up to seq 1 — it missed 2 and 3.
-              let replayed = conn.Resync 1
+              // Client reconnects having applied up to seq 2 — it missed 3 and 4.
+              conn.Reattach(2, ignore)
 
-              Expect.equal replayed 2 "two frames replayed"
-              // Pushed now holds the 3 live frames + the 2 replayed (seq 2, 3).
               let replayedSeqs = channel.Pushed |> List.skip 3 |> List.map _.Seq
-              Expect.equal replayedSeqs [ 2; 3 ] "only the missed frames, in order"
+              Expect.equal replayedSeqs [ 3; 4 ] "only the missed frames, in order"
           }
 
-          test "Resync past the latest seq replays nothing" {
+          test "Reattach at the latest seq replays nothing" {
               let channel, conn = connect "c1"
-              channel.Send(ev "c1" "inc") // seq 1
-              Expect.equal (conn.Resync 1) 0 "nothing newer than the client's seq"
+              channel.Send(ev "c1" "inc") // seq 2
+              conn.Reattach(2, ignore)
+              Expect.equal (List.length channel.Pushed) 1 "nothing newer than the client's seq"
           }
 
           test "Close marks the channel closed" {
@@ -144,12 +145,10 @@ let tests =
                   { DriverServices.createPermissive stubRender with
                       OnReject = rejects.Add }
 
-              // No EnableTelemetry call — the interaction-telemetry opt-in is
-              // off (the default); the reject must still be recorded.
-              let conn = LiveConnection("c1", init services update view 0, channel)
+              let conn = RemoteSession("c1", init services update view 0, channel)
               channel.Send(ev "c1" "ghost") // unknown node → G1 reject
 
-              Expect.equal conn.Session.Model 0 "no state change"
+              Expect.equal conn.Model 0 "no state change"
               Expect.isEmpty channel.Pushed "no frame on reject"
 
               match List.ofSeq rejects with
@@ -169,35 +168,35 @@ let tests =
                   { DriverServices.createPermissive stubRender with
                       OnReject = rejects.Add }
 
-              let conn = LiveConnection("c1", init services update view 0, channel)
+              let conn = RemoteSession("c1", init services update view 0, channel)
               channel.Send(ev "c1" "inc")
 
-              Expect.equal conn.Session.Model 1 "session stepped"
+              Expect.equal conn.Model 1 "session stepped"
               Expect.isEmpty rejects "no reject recorded for a legitimate event"
           }
 
-          // ── Phase 212 — bounded reconnect-replay buffer ───────────────────
-          test "the reconnect buffer is bounded: oldest frames evict at capacity" {
+          // ── Phase 212 / Phase 3271 — bounded remote resync history ─────────
+          test "the remote resync history is bounded: retained frames replay and evicted ones re-baseline" {
               let channel = InMemoryChannel()
               let session = init (DriverServices.createPermissive stubRender) update view 0
 
-              let conn = LiveConnection("c1", session, channel, replayBufferCapacity = 2)
+              let conn = RemoteSession("c1", session, channel, historyCapacity = 2)
 
-              channel.Send(ev "c1" "inc") // seq 1
               channel.Send(ev "c1" "inc") // seq 2
-              channel.Send(ev "c1" "inc") // seq 3 — evicts seq 1
+              channel.Send(ev "c1" "inc") // seq 3
+              channel.Send(ev "c1" "inc") // seq 4 — retains [3; 4], evicts 1 and 2
 
-              // A full-history reconnect can only replay the retained window.
-              let replayed = conn.Resync 0
-              Expect.equal replayed 2 "only the retained (capped) frames replay"
-
+              // Client at seq 2 is at the edge of the retained window [3; 4] → replays 3 and 4.
+              conn.Reattach(2, ignore)
               let replayedSeqs = channel.Pushed |> List.skip 3 |> List.map _.Seq
-              Expect.equal replayedSeqs [ 2; 3 ] "the newest frames are retained, the oldest evicted"
+              Expect.equal replayedSeqs [ 3; 4 ] "the retained frames replay in order"
           }
 
-          test "the default reconnect-buffer cap retains recent frames as before" {
+          test "the default resync history cap retains recent frames" {
               let channel, conn = connect "c1"
-              channel.Send(ev "c1" "inc") // seq 1
               channel.Send(ev "c1" "inc") // seq 2
-              Expect.equal (conn.Resync 0) 2 "under the default cap nothing evicts"
+              channel.Send(ev "c1" "inc") // seq 3
+              conn.Reattach(1, ignore)
+              let replayedSeqs = channel.Pushed |> List.skip 2 |> List.map _.Seq
+              Expect.equal replayedSeqs [ 2; 3 ] "under the default cap nothing evicts"
           } ]

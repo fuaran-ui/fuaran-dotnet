@@ -303,9 +303,9 @@ let tests =
               Expect.isSome out.Rejected "G1 rejected the forged node id"
           }
 
-          test "end-to-end through a LiveConnection: buffered submit commits + pushes one targeted frame" {
+          test "end-to-end through a RemoteSession: buffered submit commits + pushes one targeted frame" {
               let channel = InMemoryChannel()
-              let conn = LiveConnection("c1", session (), channel)
+              let conn = RemoteSession("c1", session (), channel)
               conn.EnableFormValidation FormValidation.declaredOnly
 
               // The channel routes by ConnId — must match the connection's id.
@@ -316,8 +316,8 @@ let tests =
                     Payload = Map.ofList [ "name", LiveValue.Str "Ada"; "age", LiveValue.Num 30.0 ]
                     LastSeq = 0 }
 
-              Expect.equal conn.Session.Model.Name "Ada" "name committed through the channel"
-              Expect.isTrue conn.Session.Model.Greeted "the form greeted on a valid submit"
+              Expect.equal conn.Model.Name "Ada" "name committed through the channel"
+              Expect.isTrue conn.Model.Greeted "the form greeted on a valid submit"
 
               // One frame. The "status" node re-renders; the validated path also
               // clears the field-error attrs on name/age. The proof of "targeted"

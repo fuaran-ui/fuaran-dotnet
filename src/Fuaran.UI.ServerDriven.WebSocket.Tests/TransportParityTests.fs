@@ -1,5 +1,7 @@
 module Fuaran.UI.ServerDriven.WebSocket.Tests.TransportParityTests
 
+#nowarn "44" // `Action.Dispatch` is in-process-only (Phase 1152); this suite exercises in-process endpoints.
+
 // ─── Phase 787: the two live transports share one security posture ─────────
 //
 // This file exists because its absence has already cost us once. Phase 211
@@ -219,6 +221,14 @@ let parityTests =
                   AspNetCore.SseDefaults.FrameQueueCapacity
                   LiveLimits.defaults.OutboundQueueCapacity
                   "channel defaults match LiveLimits.defaults.OutboundQueueCapacity"
+          }
+
+          test "both transports default to the SAME RemoteSession.defaultChannel (Phase 3271)" {
+              let sse = sseConfig ()
+              let ws = wsConfig ()
+
+              Expect.equal ws.Channel sse.Channel "both transports share identical default Fuaran.MVU.Remote.Channel"
+              Expect.equal sse.Channel RemoteSession.defaultChannel "both read RemoteSession.defaultChannel"
           } ]
 
 // ─── Phase 3119: the hosted entries are held to the same behaviour ─────────
@@ -1391,4 +1401,299 @@ let openRefusalAndHostCloseParityTests =
               Expect.isTrue sse.GoneSignalled "host close signals gone on both transports"
               Expect.isTrue sse.ForgedTokenStatus401 "forged token stays 401"
               Expect.isTrue sse.ReconnectOpenedFresh "reconnect after host close opens a fresh connection"
+          } ]
+
+// ─── Phase 3271: built-in entries open a Fuaran.MVU.Remote session ──────────
+
+type private BuiltInRemotePosture =
+    { AnonymousRefused401: bool
+      AnonymousSessionsMade: int
+      AnonymousRegistryCount: int
+      AuthenticatedPrincipal: Fuaran.MVU.Principal option
+      FullRingQueuedBeforeSecondEvent: int
+      FullRingRefusalTold: bool
+      FullRingKeptRegistered: bool }
+
+let private makeRemoteProbeSession (onUpdateHook: unit -> unit) : LiveSession<int, int> =
+    let services = DriverServices.createPermissive (fun n -> $"<div id='{n.Id}'/>")
+
+    Driver.init
+        services
+        (fun delta count ->
+            onUpdateHook ()
+            count + delta)
+        (fun count ->
+            Fuaran.UI.Fuaran.dashboard
+                "root"
+                { Fuaran.UI.Defaults.dashboard<int> with
+                    Children =
+                        [ Fuaran.UI.Fuaran.button
+                              "go"
+                              { Fuaran.UI.Defaults.button<int> with
+                                  OnClick = Fuaran.UI.Types.Action.Dispatch 1 }
+                          Fuaran.UI.Fuaran.markdown "status" (string count) ] })
+        0
+
+let private probeSseBuiltInRemote () : Task<BuiltInRemotePosture> =
+    task {
+        // 1. Auth-required channel (`Anonymous = None`): anonymous refused 401 pre-stream; alice admitted.
+        let sessionsMade = ref 0
+        let openedSessions = ResizeArray<RemoteSession<int, int>>()
+        let deferred = ResizeArray<unit -> unit>()
+        let mutable fillNextApply = false
+
+        let config =
+            { AspNetCore.Endpoints.defaultConfig (fun () ->
+                  Interlocked.Increment sessionsMade |> ignore
+
+                  makeRemoteProbeSession (fun () ->
+                      if fillNextApply && openedSessions.Count > 0 then
+                          fillNextApply <- false
+                          openedSessions[0].DispatchMessage 10 |> ignore)) with
+                ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                Channel = Fuaran.MVU.Remote.Channel.named "fuaran.members"
+                Limits =
+                    { LiveLimits.defaults with
+                        InboundQueueCapacity = 1 }
+                ConfigureConnection =
+                    fun _ rs ->
+                        rs.ConfigureDrain(1, deferred.Add)
+                        openedSessions.Add rs }
+
+        let app = WebApplication.CreateBuilder().Build()
+        let registry = AspNetCore.Endpoints.mapFuaranLive app config
+        let streamDel = delegateAt app config.StreamPath
+        let eventDel = delegateAt app config.EventPath
+
+        // Anonymous request (`""` -> `None`) -> 401, no cookie, no session made.
+        let anonCtx = DefaultHttpContext()
+        anonCtx.RequestServices <- app.Services
+        let! anonDone = within (streamDel.Invoke anonCtx)
+        Expect.isTrue anonDone "SSE built-in: anonymous request finishes"
+
+        let anon401 =
+            anonCtx.Response.StatusCode = 401
+            && not (anonCtx.Response.Headers.ContainsKey "Set-Cookie")
+
+        let anonMade = sessionsMade.Value
+        let anonReg = registry.Count
+
+        // Authenticated request (`"alice"` -> `Some (Principal.User "alice")`) -> admitted.
+        use ab = new CancellationTokenSource()
+        let authCtx = DefaultHttpContext()
+        authCtx.RequestServices <- app.Services
+        authCtx.RequestAborted <- ab.Token
+        authCtx.Request.Headers[userHeader] <- "alice"
+        authCtx.Request.QueryString <- QueryString "?tab=t1"
+        let run = streamDel.Invoke authCtx
+        let! regOk = eventually (fun () -> registry.Count = 1)
+        Expect.isTrue regOk "SSE built-in: authenticated connection registered"
+        let set = string authCtx.Response.Headers["Set-Cookie"]
+
+        let token =
+            Uri.UnescapeDataString(set.Substring(config.CookieName.Length + 1).Split(';').[0])
+
+        let stampedPrincipal =
+            if openedSessions.Count > 0 then
+                Some openedSessions[0].Principal
+            else
+                None
+
+        let postClick () =
+            task {
+                let p = DefaultHttpContext()
+                p.RequestServices <- app.Services
+                p.Request.Method <- "POST"
+                p.Request.Scheme <- "https"
+                p.Request.Host <- HostString "app.example.com"
+                p.Request.Headers["Origin"] <- "https://app.example.com"
+                p.Request.Headers[userHeader] <- "alice"
+                p.Request.Headers["Cookie"] <- $"{config.CookieName}={Uri.EscapeDataString token}"
+                p.Request.Headers[AspNetCore.Endpoints.TabHeader] <- "t1"
+
+                p.Request.Body <-
+                    (new ByteArrayContent(Encoding.UTF8.GetBytes """{"nodeId":"go","event":"click"}""")).ReadAsStream()
+
+                let! answered = within (eventDel.Invoke p)
+                Expect.isTrue answered "SSE built-in: POST answered"
+                return p.Response.StatusCode
+            }
+
+        // First click processes 1 step and leaves 1 follow-up queued in the 1-slot FixedRing (yielded).
+        fillNextApply <- true
+        let! firstStatus = postClick ()
+        Expect.equal firstStatus 204 "SSE built-in: first click accepted"
+        let queued = openedSessions[0].Queued
+
+        // Second click finds the 1-slot FixedRing full -> Refusal.QueueFull -> 429, connection kept registered.
+        let! secondStatus = postClick ()
+        let keptReg = registry.Count = 1
+        ab.Cancel()
+        let! _ = within run
+
+        return
+            { AnonymousRefused401 = anon401
+              AnonymousSessionsMade = anonMade
+              AnonymousRegistryCount = anonReg
+              AuthenticatedPrincipal = stampedPrincipal
+              FullRingQueuedBeforeSecondEvent = queued
+              FullRingRefusalTold = secondStatus = 429
+              FullRingKeptRegistered = keptReg }
+    }
+
+let private probeWsBuiltInRemote () : Task<BuiltInRemotePosture> =
+    task {
+        let sessionsMade = ref 0
+        let openedSessions = ResizeArray<RemoteSession<int, int>>()
+        let deferred = ResizeArray<unit -> unit>()
+        let mutable fillNextApply = false
+
+        let config =
+            { Endpoints.defaultWsConfig (fun () ->
+                  Interlocked.Increment sessionsMade |> ignore
+
+                  makeRemoteProbeSession (fun () ->
+                      if fillNextApply && openedSessions.Count > 0 then
+                          fillNextApply <- false
+                          openedSessions[0].DispatchMessage 10 |> ignore)) with
+                ResolvePrincipal = fun ctx -> string ctx.Request.Headers[userHeader]
+                Channel = Fuaran.MVU.Remote.Channel.named "fuaran.members"
+                Limits =
+                    { LiveLimits.defaults with
+                        InboundQueueCapacity = 1 }
+                ConfigureConnection =
+                    fun _ rs ->
+                        rs.ConfigureDrain(1, deferred.Add)
+                        openedSessions.Add rs }
+
+        let app = WebApplication.CreateBuilder().Build()
+        let registry = Endpoints.mapFuaranLiveWebSocket app config
+        let tokenDel = delegateAt app config.TokenPath
+        let wsDel = delegateAt app config.Path
+
+        let mintFor (user: string) =
+            task {
+                let ctx = DefaultHttpContext()
+                ctx.RequestServices <- app.Services
+                ctx.Request.Scheme <- "https"
+                ctx.Request.Host <- HostString "app.example.com"
+                ctx.Request.Headers["Origin"] <- "https://app.example.com"
+                ctx.Request.Headers[userHeader] <- user
+                ctx.Request.QueryString <- QueryString "?tab=t1"
+                let! ok = within (tokenDel.Invoke ctx)
+                Expect.isTrue ok "WS built-in: token mint answered"
+                let set = string ctx.Response.Headers["Set-Cookie"]
+                return Uri.UnescapeDataString(set.Substring(config.CookieName.Length + 1).Split(';').[0])
+            }
+
+        // Anonymous visitor (`""` -> `None`) mints correlation cookie, then upgrade is refused 401 pre-accept.
+        let! anonToken = mintFor ""
+        let anonServer, _ = socketPair ()
+        let anonCtx = DefaultHttpContext()
+        anonCtx.RequestServices <- app.Services
+        anonCtx.Request.Scheme <- "https"
+        anonCtx.Request.Host <- HostString "app.example.com"
+        anonCtx.Request.Headers["Origin"] <- "https://app.example.com"
+        anonCtx.Request.Headers[userHeader] <- ""
+        anonCtx.Request.Headers["Cookie"] <- $"{config.CookieName}={Uri.EscapeDataString anonToken}"
+        anonCtx.Request.QueryString <- QueryString "?tab=t1"
+        let anonUpgrade = SocketUpgrade anonServer
+        anonCtx.Features.Set<IHttpWebSocketFeature> anonUpgrade
+        let! anonDone = within (wsDel.Invoke anonCtx)
+        Expect.isTrue anonDone "WS built-in: anonymous upgrade finishes"
+        let anon401 = anonCtx.Response.StatusCode = 401 && not anonUpgrade.WasAccepted
+        let anonMade = sessionsMade.Value
+        let anonReg = registry.Count
+
+        // Authenticated visitor (`"alice"` -> `Some (Principal.User "alice")`) upgrades cleanly.
+        let! aliceToken = mintFor "alice"
+        let serverSock, clientSock = socketPair ()
+        let authCtx = DefaultHttpContext()
+        authCtx.RequestServices <- app.Services
+        authCtx.Request.Scheme <- "https"
+        authCtx.Request.Host <- HostString "app.example.com"
+        authCtx.Request.Headers["Origin"] <- "https://app.example.com"
+        authCtx.Request.Headers[userHeader] <- "alice"
+        authCtx.Request.Headers["Cookie"] <- $"{config.CookieName}={Uri.EscapeDataString aliceToken}"
+        authCtx.Request.QueryString <- QueryString "?tab=t1"
+        let authUpgrade = SocketUpgrade serverSock
+        authCtx.Features.Set<IHttpWebSocketFeature> authUpgrade
+        let run = wsDel.Invoke authCtx
+        let! regOk = eventually (fun () -> registry.Count = 1)
+        Expect.isTrue regOk "WS built-in: authenticated socket registered"
+
+        let stampedPrincipal =
+            if openedSessions.Count > 0 then
+                Some openedSessions[0].Principal
+            else
+                None
+
+        let sendClick () =
+            let bytes = Encoding.UTF8.GetBytes """{"nodeId":"go","event":"click"}"""
+            clientSock.SendAsync(ArraySegment bytes, WebSocketMessageType.Text, true, CancellationToken.None)
+
+        let recvBuffer = Array.zeroCreate<byte> 4096
+
+        // First click fills the 1-slot FixedRing with the yielded follow-up.
+        fillNextApply <- true
+        do! sendClick ()
+        let! firstFrame = clientSock.ReceiveAsync(ArraySegment recvBuffer, CancellationToken.None)
+        Expect.equal firstFrame.MessageType WebSocketMessageType.Text "WS built-in: first click streamed patch frame"
+        let queued = openedSessions[0].Queued
+
+        // Second click hits the full 1-slot FixedRing -> close 1013, connection kept registered.
+        do! sendClick ()
+        let mutable seenClose = false
+
+        while not seenClose do
+            let! msg = clientSock.ReceiveAsync(ArraySegment recvBuffer, CancellationToken.None)
+
+            if msg.MessageType = WebSocketMessageType.Close then
+                seenClose <- true
+
+        let refusalTold = clientSock.CloseStatus = Nullable(enum<WebSocketCloseStatus> 1013)
+        let! _ = within run
+        let keptReg = registry.Count = 1
+        registry.Remove(LiveReconnect.connectionKey "cleanup" None)
+
+        return
+            { AnonymousRefused401 = anon401
+              AnonymousSessionsMade = anonMade
+              AnonymousRegistryCount = anonReg
+              AuthenticatedPrincipal = stampedPrincipal
+              FullRingQueuedBeforeSecondEvent = queued
+              FullRingRefusalTold = refusalTold
+              FullRingKeptRegistered = keptReg }
+    }
+
+[<Tests>]
+let builtInRemoteSessionParityTests =
+    testSequenced
+    <| testList
+        "Transport parity — built-in RemoteSession principal gate and FixedRing refusal (Phase 3271)"
+        [ testTask
+              "both built-in transports refuse anonymous on auth-only Channel with 401 and full FixedRing with 429/1013" {
+              let! sse = probeSseBuiltInRemote ()
+              let! ws = probeWsBuiltInRemote ()
+
+              Expect.equal
+                  ws
+                  sse
+                  "SSE and WebSocket share identical built-in RemoteSession principal and FixedRing posture"
+
+              Expect.isTrue sse.AnonymousRefused401 "anonymous visitor refused 401 pre-stream / pre-accept"
+              Expect.equal sse.AnonymousSessionsMade 0 "anonymous refusal invokes no MakeSession factory"
+              Expect.equal sse.AnonymousRegistryCount 0 "anonymous refusal registers nothing"
+
+              Expect.equal
+                  sse.AuthenticatedPrincipal
+                  (Some(Fuaran.MVU.Principal.User "alice"))
+                  "authenticated principal stamped"
+
+              Expect.equal sse.FullRingQueuedBeforeSecondEvent 1 "FixedRing held 1 queued envelope before second event"
+              Expect.isTrue sse.FullRingRefusalTold "full FixedRing told client (429 on SSE, 1013 on WS)"
+
+              Expect.isTrue
+                  sse.FullRingKeptRegistered
+                  "connection kept registered for reconnect after FixedRing refusal"
           } ]

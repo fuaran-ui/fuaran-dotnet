@@ -16,7 +16,7 @@ open Fuaran.ClientEffects
 //  it listens for the `patch` event and reads `data` as JSON with `seq` /
 //  `patches` / `effects` (see `content/fuaran-live-patch.js`). The `id:` line
 //  carries the op sequence so `EventSource` replays `Last-Event-ID` on
-//  reconnect (→ `LiveConnection.Resync`).
+//  reconnect (→ `Fuaran.MVU.Remote.Request.Resync` via `RemoteSession`).
 //
 //  Both forms are a contract (Phase 2528): the specification's `server-driven/`
 //  corpus family (WIRE_FORMAT.md §33.5, `frame-vectors.json`) holds them byte for

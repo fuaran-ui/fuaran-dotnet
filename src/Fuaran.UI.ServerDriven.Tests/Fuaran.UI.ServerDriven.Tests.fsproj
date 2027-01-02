@@ -13,6 +13,7 @@
     <Compile Include="DriverTests.fs" />
     <Compile Include="ChannelTests.fs" />
     <Compile Include="ReattachTests.fs" />
+    <Compile Include="RemoteSessionTests.fs" />
     <Compile Include="AsyncSeamTests.fs" />
     <Compile Include="FrameWireTests.fs" />
     <Compile Include="DurabilityTests.fs" />

@@ -24,19 +24,26 @@ mapFuaranLive app (defaultConfig makeSession) |> ignore
 
 This maps:
 
-- `GET /live/stream` — opens the SSE stream. Assigns a `connId`, sets the
-  correlation cookie, builds a fresh `LiveSession` + `SseChannel` +
-  `LiveConnection`, registers it, and drains the channel's frame queue to the
-  long-lived response (`FrameWire.encodeSse` + flush) until the client
-  disconnects. A reconnect carrying `Last-Event-ID` re-attaches to the session
-  the client had and replays what it missed (`LiveConnection.Reattach`); an
-  optional `?tab=` keeps each tab on its own stream. See `docs/SERVER_DRIVEN.md`,
+- `GET /live/stream` — opens the SSE stream. Admits the request's principal on
+  `config.Channel` (`Fuaran.MVU.Remote.Channel`; `RemoteSession.defaultChannel`
+  by default, or HTTP **401** pre-stream when `config.Channel.Anonymous` is
+  `None` and `ResolvePrincipal` returns `""`), assigns a `connId`, sets the
+  correlation cookie, opens a `RemoteSession` (over `Fuaran.MVU.Remote.Session`
+  and `Fuaran.MVU.Runtime`, Phase 3271) + `SseChannel`, registers it, and drains
+  the channel's frame queue to the long-lived response (`FrameWire.encodeSse` +
+  flush) until the client disconnects. A reconnect carrying `Last-Event-ID`
+  re-attaches to the session the client had and resyncs missed view frames (or a
+  baseline, never a client effect) via `RemoteSession.Reattach`; an optional
+  `?tab=` keeps each tab on its own stream. See `docs/SERVER_DRIVEN.md`,
   "Reconnection + replay".
-- `POST /live/event` — verifies the signed `connId` token against the request
-  principal (`ConnToken.verify`; **401** on a forged / unbound cookie),
-  guard-parses the body (`Inbound.tryParseLiveEvent`; **400** on a malformed
-  body), and routes it to the registered connection (→ G1 trust boundary →
-  driver → frames pushed back down the GET stream).
+- `POST /live/event` — checks origin (**403** on cross-origin), verifies the
+  signed `connId` token against the request principal (`ConnToken.verify`;
+  **401** on a forged / unbound cookie), guard-parses the body
+  (`Inbound.tryParseLiveEvent`; **400** on a malformed body), and routes it to
+  the registered `RemoteSession` (**429** when the kernel's `FixedRing` is full;
+  **410** when the session was closed; otherwise G1 trust boundary →
+  `Driver.resolveEvent` → `Fuaran.MVU.Runtime` → frames pushed back down the GET
+  stream).
 
 ## Connection limits and heartbeat (`LiveLimits`, Phase 3361)
 
@@ -59,6 +66,11 @@ record (`LiveLimits.defaults`), enforced identically to the WebSocket backend:
 - **Outbound queue cap:** `OutboundQueueCapacity` (**256** frames, matching
   `SseDefaults.FrameQueueCapacity`) closes a stalled stream on overflow so
   `EventSource` reconnect-replays cleanly.
+- **Session fixed ring and resync history (Phase 3271):** `InboundQueueCapacity`
+  (**64** envelopes, sizing each `RemoteSession`'s `Fuaran.MVU.Kernel.FixedRing`;
+  a full ring answers `POST /live/event` with **429** while keeping the
+  connection registered) and `ReplayHistoryCapacity` (**512** view frames
+  retained in `Fuaran.MVU.Remote.Session` for reconnect resync).
 
 > **Auth floor (Phase 211).** The host **must layer authentication in front of
 > `/live/*`**. The `connId` is bound, not bearer: the cookie carries a signed,

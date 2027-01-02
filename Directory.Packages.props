@@ -40,7 +40,7 @@
          expression nested deeper than 64 levels; and a generated fold visits each value where its bytes
          start, so Generated.fs regenerates with `Action.fold` reading a Confirm's and a Choose's onCancel
          before its confirming action. No hand-written source here changed. FuaranProgramVersion (0.20.0)
-         and FuaranMVUVersion (0.4.0) stay: both compile and run on 0.49.2. -->
+         and FuaranMVUVersion (0.6.0) compile and run on 0.49.2. -->
     <FuaranCorePackagesVersion>0.49.2</FuaranCorePackagesVersion>
     <!-- The SECOND producer. From 0.33.0 the compute layer - Fuaran.Core.DataFrame,
          Fuaran.Core.Column.Ops and Fuaran.Core.DataFrame.Conformance - ships from its own
@@ -133,16 +133,18 @@
          compute 0.49.0, which the pins here meet.
          One property per producing repository, as above. -->
     <FuaranProgramVersion>0.20.0</FuaranProgramVersion>
-    <!-- The FOURTH producer: the model-update-view runtime (Fuaran.MVU, its React mount
-         Fuaran.MVU.React and the browser host Fuaran.MVU.Browser), released packages only. Consumed
-         by the browser samples samples/demo and samples/apply-demo, which run on it (Phase 721),
-         and by one shipping package, Fuaran.UI.MVU (Phase 3175), which takes Fuaran.MVU and
-         Fuaran.MVU.React, so its nuspec names them at this version. 0.4.0 (Phase 3054; 0.2.0 and 0.3.0
-         crossed in one hop) floors Fuaran.Core at 0.47.1, which the Core pins here meet. 0.3.0 hands a
-         performer its Placement and enforces a kind's Replies; 0.4.0 adds erased child composition to
-         Fuaran.MVU and the browser's address to Fuaran.MVU.Browser (StandardResource.Location,
-         StandardAnswer.LocationChanged), which neither sample matches over. -->
-    <FuaranMVUVersion>0.4.0</FuaranMVUVersion>
+    <!-- The FOURTH producer: the model-update-view runtime (Fuaran.MVU, its kernel Fuaran.MVU.Kernel,
+         the remote session Fuaran.MVU.Remote, its React mount Fuaran.MVU.React and the browser host
+         Fuaran.MVU.Browser), released packages only. Consumed by the browser samples samples/demo,
+         samples/apply-demo and samples/mvu-children, and by two shipping packages: Fuaran.UI.MVU
+         (Phase 3175, taking Fuaran.MVU and Fuaran.MVU.React) and Fuaran.UI.ServerDriven (Phase 3271,
+         taking Fuaran.MVU and Fuaran.MVU.Remote so every server-driven session is a remote session over
+         the runtime). 0.4.0 (Phase 3054) added Fuaran.MVU.Remote, erased child composition and the
+         browser's address resource; 0.5.1 added Run; 0.6.0 (Phase 3271; 0.5.0 and 0.5.1 crossed in one
+         hop) raises the runtime's Fuaran.Core floor to 0.49.2 and Fuaran.ClientEffects floor to 0.2.0,
+         matching FuaranCorePackagesVersion and FuaranClientEffectsVersion here so every restore graph
+         holds one version of each. -->
+    <FuaranMVUVersion>0.6.0</FuaranMVUVersion>
     <!-- The FIFTH producer: the shared client-effect vocabulary (Fuaran.ClientEffects),
          released packages only (nuget.org). Consumed by Fuaran.UI.ServerDriven and
          Fuaran.UI.Program (Phase 3270, carrying fuaran-core#718.t6) so the estate holds one
@@ -184,7 +186,9 @@
     <PackageVersion Include="Fake.IO.FileSystem" Version="6.1.4" />
     <!-- Renderer stack. -->
     <PackageVersion Include="Fable.Core" Version="5.0" />
+    <PackageVersion Include="Fuaran.MVU.Kernel" Version="$(FuaranMVUVersion)" />
     <PackageVersion Include="Fuaran.MVU" Version="$(FuaranMVUVersion)" />
+    <PackageVersion Include="Fuaran.MVU.Remote" Version="$(FuaranMVUVersion)" />
     <PackageVersion Include="Fuaran.MVU.React" Version="$(FuaranMVUVersion)" />
     <PackageVersion Include="Fuaran.MVU.Browser" Version="$(FuaranMVUVersion)" />
     <PackageVersion Include="Fable.Elmish" Version="5.0.2" />

@@ -6,7 +6,7 @@ namespace Fuaran.UI.ServerDriven
 //  Phase 1928 made a connection outlive the stream that opened it: when a stream
 //  ends, the connection is DETACHED, not removed, and held for a reconnect
 //  grace, so the reconnect that follows re-attaches to the session the client
-//  had (`LiveConnection.Reattach`: replay, or one re-baseline). That machinery
+//  had (`RemoteSession.Reattach`: replay, or one re-baseline). That machinery
 //  was written for the SSE backend alone. Phase 2819 gives the WebSocket backend
 //  the same reconnect, and moves the machinery down here so the two transports
 //  run ONE registry rather than two copies of it:
@@ -90,16 +90,7 @@ type RelayChannel<'Queue when 'Queue :> IFuaranLiveChannel>(fresh: unit -> 'Queu
     /// The queue the attached stream drains.
     member _.Current = lock sync (fun () -> current)
 
-    /// Re-attach `conn` — the connection built over THIS relay — to a new
-    /// stream: under the connection's gate, swap in a fresh queue, then catch
-    /// the client up from `lastSeq` (`LiveConnection.Reattach`: replay, or one
-    /// re-baseline). Returns the fresh queue, for the new stream to drain. The
-    /// queue is taken inside the gate, as it is swapped: a later re-attach swaps
-    /// again and ends this stream, never shares it.
-    member this.Reattach(conn: LiveConnection<'Model, 'Msg>, lastSeq: int) : 'Queue =
-        this.Reattach(LiveHostConnection.ofLiveConnection conn, lastSeq)
-
-    /// Phase 3119 — re-attach a host-supplied connection built over THIS relay:
+    /// Phase 3119 — re-attach a connection built over THIS relay:
     /// its `Reattach` handler is handed the swap as `attach`, to run under the
     /// host's own serialisation before it catches the client up. Returns the
     /// fresh queue. A handler that never calls `attach` is refused, since the

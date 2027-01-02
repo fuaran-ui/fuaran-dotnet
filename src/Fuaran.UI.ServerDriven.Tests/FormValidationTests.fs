@@ -228,17 +228,17 @@ let tests =
                   "the host business-rule error is surfaced"
           }
 
-          test "LiveConnection.EnableFormValidation gates submits through the channel" {
+          test "RemoteSession.EnableFormValidation gates submits through the channel" {
               let channel = InMemoryChannel()
 
               let conn =
-                  LiveConnection("c1", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("c1", init (DriverServices.createPermissive stubRender) update view 0, channel)
 
               conn.EnableFormValidation declaredOnly
 
               // Invalid submit — missing the required name.
               channel.Send(submitEv "c1" [ "age", LiveValue.Num 30.0 ])
-              Expect.equal conn.Session.Model 0 "invalid submit did not mutate"
+              Expect.equal conn.Model 0 "invalid submit did not mutate"
 
               match channel.Pushed with
               | [ frame ] ->
@@ -250,18 +250,18 @@ let tests =
 
               // Valid submit — mutation applies.
               channel.Send(submitEv "c1" [ "name", LiveValue.Str "Ada"; "age", LiveValue.Num 30.0 ])
-              Expect.equal conn.Session.Model 1 "valid submit applied"
+              Expect.equal conn.Model 1 "valid submit applied"
           }
 
           test "a connection without EnableFormValidation submits as the 152 path (AC: no behaviour change)" {
               let channel = InMemoryChannel()
 
               let conn =
-                  LiveConnection("c2", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("c2", init (DriverServices.createPermissive stubRender) update view 0, channel)
               // No validator — a submit with a missing required field still mutates,
               // exactly as before Phase 156 (validation is strictly opt-in).
               channel.Send(submitEv "c2" [ "age", LiveValue.Num 30.0 ])
-              Expect.equal conn.Session.Model 1 "unvalidated submit mutates (152 behaviour preserved)"
+              Expect.equal conn.Model 1 "unvalidated submit mutates (152 behaviour preserved)"
           } ]
 
 // ─── Phase 864: declared field rules (`FormField.Rule`) ──────────────────────

@@ -56,6 +56,16 @@ type LiveLimits =
         /// the stalled-reader guard closes the stream or socket so the client
         /// reconnect-replays. Default: 256.
         OutboundQueueCapacity: int
+        /// Phase 3271 — capacity of each built-in remote session's inbound
+        /// `Fuaran.MVU.Kernel.FixedRing` (`Remote.Capacity`). When full, an
+        /// inbound event is refused (`LiveAdmission.Refused` — HTTP `429` on
+        /// SSE+POST, close `1013` on WebSocket). Default: 64.
+        InboundQueueCapacity: int
+        /// Phase 3271 — number of outbound view frames retained in each
+        /// built-in remote session's resync ring (`Remote.History`). A
+        /// reconnect from behind the oldest retained view frame is answered
+        /// with a full-document baseline frame. Default: 512.
+        ReplayHistoryCapacity: int
     }
 
 /// Shared defaults and constants for `LiveLimits`.
@@ -106,6 +116,17 @@ module LiveLimits =
     [<Literal>]
     let defaultOutboundQueueCapacity = 256
 
+    /// Phase 3271 — default capacity of each built-in remote session's inbound
+    /// fixed-ring message queue (`Fuaran.MVU.Remote` `Remote.create` default:
+    /// 64 envelopes).
+    [<Literal>]
+    let defaultInboundQueueCapacity = 64
+
+    /// Phase 3271 — default number of view frames retained in each built-in
+    /// remote session's resync ring (512 frames).
+    [<Literal>]
+    let defaultReplayHistoryCapacity = 512
+
     /// Stated multiple of `HeartbeatInterval` after which absence of heartbeats
     /// is treated as a lost connection (3× interval: 90 s at the 30 s default).
     /// Mirrored in `content/fuaran-live-patch.js` (`HEARTBEAT_MISS_MULTIPLIER`)
@@ -126,7 +147,9 @@ module LiveLimits =
           MaxConnectionsPerPrincipal = defaultMaxConnectionsPerPrincipal
           IdleTimeout = defaultIdleTimeout
           HeartbeatInterval = defaultHeartbeatInterval
-          OutboundQueueCapacity = defaultOutboundQueueCapacity }
+          OutboundQueueCapacity = defaultOutboundQueueCapacity
+          InboundQueueCapacity = defaultInboundQueueCapacity
+          ReplayHistoryCapacity = defaultReplayHistoryCapacity }
 
 #if !FABLE_COMPILER
 

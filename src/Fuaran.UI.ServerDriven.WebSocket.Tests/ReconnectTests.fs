@@ -346,23 +346,23 @@ let tests =
               let! first = opened l "alice" token None None
               do! click first
               let! seq1, _ = next first
-              Expect.equal seq1 1 "the first click's frame"
+              Expect.equal seq1 2 "the first click's frame (boot baseline is 1)"
               do! click first
               let! seq2, _ = next first
-              Expect.equal seq2 2 "the second click's frame"
+              Expect.equal seq2 3 "the second click's frame"
 
-              // The client applied frame 1 and lost the socket with frame 2 in flight.
+              // The client applied frame 2 and lost the socket with frame 3 in flight.
               do! drop first
               Expect.equal l.Registry.Count 1 "its connection is held for the reconnect, not removed"
 
-              let! second = opened l "alice" token None (Some 1)
+              let! second = opened l "alice" token None (Some 2)
               let! replayed, _ = next second
-              Expect.equal replayed 2 "frame 2, which the client never applied, is replayed"
+              Expect.equal replayed 3 "frame 3, which the client never applied, is replayed"
               Expect.equal l.SessionsMade.Value 1 "no session was minted for the reconnect"
 
               do! click second
               let! seq3, _ = next second
-              Expect.equal seq3 3 "the reconnected socket streams on, with nothing replayed twice"
+              Expect.equal seq3 4 "the reconnected socket streams on, with nothing replayed twice"
               Expect.equal (lastModel l) 3 "the model is the one the client had, every click in it"
               do! drop second
           }
@@ -371,8 +371,8 @@ let tests =
               let l = live ()
               let! token = mint l "alice" None None
               let! first = opened l "alice" token None None
-              // More frames than the replay buffer keeps, each read as it comes.
-              let steps = LiveConnectionDefaults.ReplayBufferCapacity + 8
+              // More frames than the replay history keeps, each read as it comes.
+              let steps = LiveLimits.defaultReplayHistoryCapacity + 8
 
               for _ in 1..steps do
                   do! click first
@@ -411,10 +411,10 @@ let tests =
               Expect.equal l.SessionsMade.Value 1 "no session was opened for it"
               Expect.equal l.Registry.Count 1 "alice's connection is still held"
 
-              let! back = opened l "alice" token None (Some 1)
+              let! back = opened l "alice" token None (Some 2)
               do! click back
               let! seq2, _ = next back
-              Expect.equal seq2 2 "alice re-attaches to her own session"
+              Expect.equal seq2 3 "alice re-attaches to her own session"
               Expect.equal (lastModel l) 2 "with her model intact"
               do! drop back
           }
@@ -436,19 +436,19 @@ let tests =
               let! a2, _ = next a
               do! click b
               let! b1, _ = next b
-              Expect.equal [ a1; a2; b1 ] [ 1; 2; 1 ] "each tab has its own sequence"
+              Expect.equal [ a1; a2; b1 ] [ 2; 3; 2 ] "each tab has its own sequence"
               Expect.equal (List.ofSeq l.Models) [ 1; 2; 1 ] "and its own session"
 
               do! click a
               let! a3, _ = next a
-              Expect.equal a3 3 "tab A's next frame is its own: none of tab B's reached it"
+              Expect.equal a3 4 "tab A's next frame is its own: none of tab B's reached it"
 
               // Tab B's socket drops and comes back naming its tab.
               do! drop b
-              let! b' = opened l "alice" tokenB (Some "tab-b") (Some 1)
+              let! b' = opened l "alice" tokenB (Some "tab-b") (Some 2)
               do! click b'
               let! b2, _ = next b'
-              Expect.equal b2 2 "tab B re-attaches to tab B's session"
+              Expect.equal b2 3 "tab B re-attaches to tab B's session"
               Expect.equal (lastModel l) 2 "whose model it moves"
               Expect.isFalse a.Run.IsCompleted "tab A's socket is still open"
 
@@ -469,7 +469,7 @@ let tests =
 
               // Another socket presents the same cookie and a last-applied sequence
               // while the first still holds the connection.
-              let! other = opened l "alice" token None (Some 1)
+              let! other = opened l "alice" token None (Some 2)
               let! first, text = next other
               Expect.equal first 1 "it gets a session of its own"
               Expect.stringContains text "ReplaceFragment" "re-baselined, since its DOM is not this session's"
@@ -478,7 +478,7 @@ let tests =
 
               do! click holder
               let! held, _ = next holder
-              Expect.equal held 2 "the holder streams on, undisturbed"
+              Expect.equal held 3 "the holder streams on, undisturbed"
               Expect.isFalse holder.Run.IsCompleted "and its socket is open"
               do! drop other
               do! drop holder
@@ -498,7 +498,7 @@ let tests =
               let! evicted = eventually (fun () -> l.Registry.Count = 0)
               Expect.isTrue evicted "and then evicted: nothing leaks"
 
-              let! late = opened l "alice" token None (Some 1)
+              let! late = opened l "alice" token None (Some 2)
               let! seq1, text = next late
               Expect.equal seq1 1 "a fresh session answers the late reconnect"
               Expect.stringContains text "ReplaceFragment" "re-baselined onto it"

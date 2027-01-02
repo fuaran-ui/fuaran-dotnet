@@ -44,6 +44,9 @@
          across state edits. -->
     <Compile Include="LiveTransform.fs" />
     <Compile Include="Channel.fs" />
+    <!-- Phase 3271: a server-driven session is a Fuaran.MVU.Remote session over
+         a Fuaran.MVU runtime (server-only, under #if !FABLE_COMPILER). -->
+    <Compile Include="RemoteSession.fs" />
     <!-- Phase 2819: the connection registry, relay and tab vocabulary both live
          transports share (server-only, under #if !FABLE_COMPILER). -->
     <Compile Include="Reconnect.fs" />
@@ -91,6 +94,10 @@
     <!-- Phase 3270: the shared client-effect vocabulary, discriminator and wire codec
          (fuaran-core#718.t6). Pinned centrally on FuaranClientEffectsVersion. -->
     <PackageReference Include="Fuaran.ClientEffects" />
+    <!-- Phase 3271: every server-driven session runs as a Fuaran.MVU component over
+         Fuaran.MVU.Remote.Session. Pinned centrally on FuaranMVUVersion. -->
+    <PackageReference Include="Fuaran.MVU" />
+    <PackageReference Include="Fuaran.MVU.Remote" />
     <!-- Phase 1891: grid edits as columnar ops (LiveTransform.fs) - apply, invert and the
          op-derived delta over a prepared version. Pinned centrally on FuaranCoreComputeVersion. -->
     <PackageReference Include="Fuaran.Compute.ColumnOps" />

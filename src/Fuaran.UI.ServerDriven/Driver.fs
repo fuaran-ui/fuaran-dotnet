@@ -74,8 +74,8 @@ type DriverServices<'Msg> =
         InterpretSubmitCall: (Action<'Msg> -> JVal -> 'Msg option) option
         /// FGP 5 — the ops applied this step, for the journal / telemetry sink.
         OnApply: TreeOp<'Msg> list -> unit
-        /// Phase 212 — the ALWAYS-ON G1 reject sink. `LiveConnection.Handle`
-        /// emits every rejected step through it, independent of the
+        /// Phase 212 — the ALWAYS-ON G1 reject sink. `RemoteSession` emits
+        /// every rejected step through it, independent of the
         /// interaction-telemetry opt-in, so a forged-node / dispatch-denied
         /// event leaves an audit trail by default. The host wires it to its
         /// logger (via `RejectReason.describe` for the log-safe text); the
@@ -279,8 +279,8 @@ let init
 // asynchronous work (an async store read or write) is written in the
 // effect-returning shape below and adapted onto that contract by
 // `initWithEffects`: the model change is applied synchronously as before, and
-// the effects are collected into an `EffectOutbox` the connection drains AFTER
-// the step and awaits OFF the session loop (`LiveConnection.EnableEffects`).
+// the effects are collected into an `EffectOutbox` the session drains AFTER
+// the step and awaits OFF the session loop (`RemoteSession.EnableEffects`).
 //
 // .NET-only, deliberately: the awaiting relies on thread-pool concurrency and a
 // monitor serialising the connection, neither of which means anything on a
@@ -293,9 +293,9 @@ let init
 /// own, whose patches are pushed like any other frame.
 type EffectfulUpdate<'Model, 'Msg> = 'Msg -> 'Model -> 'Model * Async<'Msg option> list
 
-/// The effects an effectful session's update has returned and the connection
+/// The effects an effectful session's update has returned and the session
 /// has not yet taken. Filled by the update `initWithEffects` builds; drained by
-/// `LiveConnection` once its effect runner is enabled.
+/// `RemoteSession` once its effect runner is enabled.
 [<Sealed>]
 type EffectOutbox<'Msg>() =
     let pending = ResizeArray<Async<'Msg option>>()
@@ -321,7 +321,7 @@ type EffectOutbox<'Msg>() =
 
 /// `init` for an effect-returning update: the session's synchronous `Update`
 /// applies the model change and posts the returned effects to the outbox, which
-/// is handed back beside the session for `LiveConnection.EnableEffects`.
+/// is handed back beside the session for `RemoteSession.EnableEffects`.
 let initWithEffects
     (services: DriverServices<'Msg>)
     (update: EffectfulUpdate<'Model, 'Msg>)
@@ -691,7 +691,7 @@ let private reResolutionMessages
 /// (Phase 2107). The request parameters the actions write (Phase 2523) add the
 /// re-resolution message after the actions' own. `tree` is the tree the event
 /// arrived against.
-let private resolveActions
+let internal resolveActions
     (services: DriverServices<'Msg>)
     (tree: Node<'Msg>)
     (nodeId: string)

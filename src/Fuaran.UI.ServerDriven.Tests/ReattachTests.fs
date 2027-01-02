@@ -2,13 +2,13 @@ module Fuaran.UI.ServerDriven.Tests.ReattachTests
 
 #nowarn "44" // `Action.Dispatch` is in-process-only (Phase 1152); this suite pins its behaviour in-process.
 
-// ─── Phase 1928: the transport-agnostic half of a reconnect ────────────────
+// ─── Phase 1928 / Phase 3271: transport-agnostic reconnect over RemoteSession
 //
-// `LiveConnection.Reattach` catches a returning client up under the
-// connection's gate: a replay when every frame it missed is still retained,
-// otherwise one full-document re-baseline — never a partial replay, which would
-// patch a DOM the server no longer describes. And `Handle` / `Resync` are
-// serialised, so overlapping events cannot lose a transition or share a `Seq`.
+// `RemoteSession.Reattach` delegates reconnect catch-up to
+// `Fuaran.MVU.Remote.Session` (`Request.Resync`) under the session's lock:
+// a replay of missed view patches when every missed frame is retained in the
+// remote session's history ring, otherwise one full-document baseline frame —
+// never a partial replay.
 
 open System.Threading.Tasks
 open Expecto
@@ -43,7 +43,7 @@ let private click =
 let private connect (capacity: int) (update: Msg -> int -> int) =
     let channel = InMemoryChannel()
     let session = init (DriverServices.createPermissive render) update view 0
-    channel, LiveConnection("c", session, channel, capacity)
+    channel, RemoteSession("c", session, channel, historyCapacity = capacity)
 
 let private isRebaseline (frame: Frame) =
     match frame.Patches with
@@ -53,27 +53,25 @@ let private isRebaseline (frame: Frame) =
 [<Tests>]
 let tests =
     testList
-        "Phase 1928 — LiveConnection.Reattach"
+        "Phase 1928 / 3271 — RemoteSession.Reattach"
         [ test "inside the retained window, the missed frames are replayed after attach runs" {
               let channel, conn = connect 8 (fun Inc m -> m + 1)
 
               for _ in 1..3 do
-                  conn.Handle click
+                  conn.Handle click |> ignore
 
               let mutable pushedWhenAttached = -1
+              // Boot baseline is 1, the 3 clicks pushed 2, 3, 4; client applied 2.
+              conn.Reattach(2, (fun () -> pushedWhenAttached <- channel.Pushed.Length))
 
-              let outcome =
-                  conn.Reattach(1, (fun () -> pushedWhenAttached <- channel.Pushed.Length))
-
-              Expect.equal outcome (ResyncOutcome.Replayed 2) "frames 2 and 3 replayed"
               Expect.equal pushedWhenAttached 3 "attach ran before anything was re-pushed"
-              Expect.equal (channel.Pushed |> List.skip 3 |> List.map _.Seq) [ 2; 3 ] "in order, once each"
+              Expect.equal (channel.Pushed |> List.skip 3 |> List.map _.Seq) [ 3; 4 ] "in order, once each"
           }
 
           test "a client with nothing missed replays nothing" {
               let channel, conn = connect 8 (fun Inc m -> m + 1)
-              conn.Handle click
-              Expect.equal (conn.Reattach(1, ignore)) (ResyncOutcome.Replayed 0) "nothing to replay"
+              conn.Handle click |> ignore
+              conn.Reattach(2, ignore)
               Expect.equal channel.Pushed.Length 1 "nothing re-pushed"
           }
 
@@ -81,21 +79,22 @@ let tests =
               let channel, conn = connect 2 (fun Inc m -> m + 1)
 
               for _ in 1..5 do
-                  conn.Handle click
+                  conn.Handle click |> ignore
 
-              Expect.equal (conn.Reattach(1, ignore)) ResyncOutcome.Rebaselined "frames 2 and 3 were evicted"
+              conn.Reattach(1, ignore)
               let last = List.last channel.Pushed
               Expect.isTrue (isRebaseline last) "the frame replaces the whole document"
-              Expect.equal last.Seq 6 "under the next sequence number"
-              Expect.equal conn.Session.Model 5 "the session is the one the client had: nothing reset"
+              Expect.equal last.Seq 6 "at the remote session's current view frame number"
+              Expect.equal conn.Model 5 "the session is the one the client had: nothing reset"
               Expect.equal channel.Pushed.Length 6 "no partial replay before it"
           }
 
           test "a sequence this connection never pushed is re-baselined" {
               let channel, conn = connect 8 (fun Inc m -> m + 1)
-              conn.Handle click
-              Expect.equal (conn.Reattach(7, ignore)) ResyncOutcome.Rebaselined "a client ahead of the connection"
-              Expect.equal (conn.Reattach(-1, ignore)) ResyncOutcome.Rebaselined "a negative sequence"
+              conn.Handle click |> ignore
+              conn.Reattach(7, ignore)
+              conn.Reattach(-1, ignore)
+              Expect.equal channel.Pushed.Length 3 "one live patch plus two baselines"
               Expect.isTrue (channel.Pushed |> List.skip 1 |> List.forall isRebaseline) "only re-baselines pushed"
           }
 
@@ -105,17 +104,16 @@ let tests =
                   m + 1
 
               let channel, conn = connect 64 slow
-              // Awaited, not waited on: the test holds no pool thread the steps need.
-              let steps = [| for _ in 1..8 -> Task.Run(fun () -> conn.Handle click) |]
+              let steps = [| for _ in 1..8 -> Task.Run(fun () -> conn.Handle click |> ignore) |]
               do! Task.WhenAll steps
-              Expect.equal conn.Session.Model 8 "every transition applied"
-              Expect.equal (channel.Pushed |> List.map _.Seq |> List.sort) [ 1..8 ] "one Seq per frame"
+              Expect.equal conn.Model 8 "every transition applied"
+              Expect.equal (channel.Pushed |> List.map _.Seq |> List.sort) [ 2..9 ] "one Seq per frame"
           }
 
-          test "Rebaseline pushes the current tree under the next sequence" {
+          test "Reattach with negative lastSeq pushes the current tree as a baseline" {
               let channel, conn = connect 8 (fun Inc m -> m + 1)
-              conn.Rebaseline()
+              conn.Reattach(-1, ignore)
               Expect.equal channel.Pushed.Length 1 "one frame"
               Expect.isTrue (isRebaseline channel.Pushed.Head) "of the whole document"
-              Expect.equal conn.Sequence 1 "sequenced like any frame"
+              Expect.equal channel.Pushed.Head.Seq 1 "at the session's boot view frame number"
           } ]

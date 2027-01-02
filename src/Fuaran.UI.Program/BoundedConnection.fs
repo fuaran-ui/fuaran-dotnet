@@ -93,7 +93,7 @@ type OutOfBandOutcome =
 /// One bounded live connection: binds a `BoundedSession` to a channel. Owns the
 /// connection's mutable session (a connection is inherently stateful — one
 /// evolving store) and its op sequence. `replayBufferCapacity` bounds the
-/// reconnect-replay buffer (default `LiveConnectionDefaults.ReplayBufferCapacity`;
+/// reconnect-replay buffer (default 512 frames;
 /// oldest evicted), so a never-reconnecting client cannot grow server memory
 /// without limit.
 type BoundedConnection(connId: string, initial: BoundedSession, channel: IFuaranLiveChannel, ?replayBufferCapacity: int) as this
@@ -104,8 +104,7 @@ type BoundedConnection(connId: string, initial: BoundedSession, channel: IFuaran
     let mutable rejectSink: (BoundedReject -> unit) option = None
     let mutable grantPolicy: (OutOfBandRequest -> OutOfBandDecision) option = None
 
-    let bufferCap =
-        defaultArg replayBufferCapacity LiveConnectionDefaults.ReplayBufferCapacity
+    let bufferCap = defaultArg replayBufferCapacity 512
 
     // Per-connection frame buffer — the replay log for reconnect, bounded
     // exactly as the hand-authored connection's is. A client reconnecting from

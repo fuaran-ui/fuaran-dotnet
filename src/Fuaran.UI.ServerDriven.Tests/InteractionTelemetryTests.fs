@@ -11,7 +11,7 @@ module Fuaran.UI.ServerDriven.Tests.InteractionTelemetryTests
 
 // ─── Phase 158 QW7: per-interaction telemetry ─────────────────────────────────
 //
-// LiveConnection.EnableTelemetry records driver-side metrics per handled
+// RemoteSession.EnableTelemetry records driver-side metrics per handled
 // interaction (op / patch / effect counts, patch bytes, rejected) — the signal
 // for which surfaces want WebSocket vs SSE. Off until enabled (non-breaking).
 
@@ -59,7 +59,7 @@ let tests =
               let channel = InMemoryChannel()
 
               let conn =
-                  LiveConnection("c", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("c", init (DriverServices.createPermissive stubRender) update view 0, channel)
 
               conn.EnableTelemetry collector
 
@@ -82,7 +82,7 @@ let tests =
               let channel = InMemoryChannel()
 
               let conn =
-                  LiveConnection("c", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("c", init (DriverServices.createPermissive stubRender) update view 0, channel)
 
               conn.EnableTelemetry collector
 
@@ -101,7 +101,7 @@ let tests =
               let channel = InMemoryChannel()
 
               let conn =
-                  LiveConnection("c", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("c", init (DriverServices.createPermissive stubRender) update view 0, channel)
 
               conn.EnableTelemetry collector
 
@@ -120,7 +120,7 @@ let tests =
               let channel = InMemoryChannel()
               // No EnableTelemetry call.
               let _ =
-                  LiveConnection("c", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("c", init (DriverServices.createPermissive stubRender) update view 0, channel)
 
               channel.Send(ev "inc")
               Expect.isEmpty collector.Recorded "no telemetry recorded when the sink was never wired"

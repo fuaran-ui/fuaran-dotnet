@@ -48,12 +48,12 @@ type private Live =
       Event: RequestDelegate
       Registry: ConnectionRegistry
       Config: LiveAppConfig<int, Msg>
-      Connections: ResizeArray<LiveConnection<int, Msg>>
+      Connections: ResizeArray<RemoteSession<int, Msg>>
       SessionsMade: int ref }
 
 let private live (update: Msg -> int -> int) : Live =
     let made = ref 0
-    let connections = ResizeArray<LiveConnection<int, Msg>>()
+    let connections = ResizeArray<RemoteSession<int, Msg>>()
 
     let config =
         { defaultConfig (fun () ->
@@ -146,10 +146,10 @@ let tests =
               Expect.equal c1 204 "the first click is accepted"
               let! c2 = click l token None
               Expect.equal c2 204 "the second click is accepted"
-              let! streamed = within (firstBody.Contains "id: 2")
+              let! streamed = within (firstBody.Contains "id: 3")
               Expect.isTrue streamed "both frames streamed"
 
-              // The client applied frame 1 and then lost the stream.
+              // The client applied frame 2 (the first click; boot baseline is 1) and lost the stream.
               firstAbort.Cancel()
               let! dropped = within firstRun
               Expect.isTrue dropped "the dropped stream ends"
@@ -160,19 +160,19 @@ let tests =
               let secondAbort = new CancellationTokenSource()
 
               let _, secondBody, secondRun =
-                  openStream l secondAbort.Token (Some token) None (Some 1) false
+                  openStream l secondAbort.Token (Some token) None (Some 2) false
 
-              let! replayed = within (secondBody.Contains "id: 3")
+              let! replayed = within (secondBody.Contains "id: 4")
               Expect.isTrue replayed "the missed frames arrive"
-              Expect.isFalse (secondBody.Text.Contains "id: 1") "and only the missed ones"
-              Expect.stringContains secondBody.Text "id: 2" "frame 2, which the client never applied, is replayed"
+              Expect.isFalse (secondBody.Text.Contains "id: 2") "and only the missed ones"
+              Expect.stringContains secondBody.Text "id: 3" "frame 3, which the client never applied, is replayed"
               Expect.equal l.SessionsMade.Value 1 "no session was minted for the reconnect"
               Expect.equal l.Connections.Count 1 "nor a connection"
-              Expect.equal l.Connections[0].Session.Model 3 "the model is the one the client had, every click in it"
+              Expect.equal l.Connections[0].Model 3 "the model is the one the client had, every click in it"
 
               let! c4 = click l token None
               Expect.equal c4 204 "a click after the reconnect"
-              let! next = within (secondBody.Contains "id: 4")
+              let! next = within (secondBody.Contains "id: 5")
               Expect.isTrue next "streams on the new stream"
               secondAbort.Cancel()
               let! ended = within secondRun
@@ -190,8 +190,8 @@ let tests =
               let! dropped = within firstRun
               Expect.isTrue dropped "the stream drops"
 
-              // More frames than the replay buffer keeps arrive while detached.
-              let steps = LiveConnectionDefaults.ReplayBufferCapacity + 8
+              // More frames than the replay history keeps arrive while detached.
+              let steps = LiveLimits.defaultReplayHistoryCapacity + 8
 
               for _ in 1..steps do
                   let! _ = click l token None
@@ -208,7 +208,7 @@ let tests =
               Expect.stringContains body.Text "ReplaceFragment" "it replaces the whole document"
               Expect.stringContains body.Text "\"nodeId\":\"root\"" "from the root"
               Expect.equal l.SessionsMade.Value 1 "the session was kept, not reset"
-              Expect.equal l.Connections[0].Session.Model steps "and the document is its CURRENT model"
+              Expect.equal l.Connections[0].Model steps "and the document is its CURRENT model"
               secondAbort.Cancel()
               let! ended = within secondRun
               Expect.isTrue ended "the stream ends with its client"
@@ -232,12 +232,12 @@ let tests =
               let! statuses = Task.WhenAll(posts |> Array.map (fun t -> t.Unwrap()))
               Expect.equal statuses [| 204; 204 |] "both are accepted"
 
-              let! streamed = within (body.Contains "id: 2")
+              let! streamed = within (body.Contains "id: 3")
               Expect.isTrue streamed "two frames streamed"
-              Expect.equal (occurrences "id: 1\n" body.Text) 1 "Seq 1 once"
               Expect.equal (occurrences "id: 2\n" body.Text) 1 "Seq 2 once"
-              Expect.equal l.Connections[0].Session.Model 2 "neither step's transition was lost"
-              Expect.equal l.Connections[0].Sequence 2 "and the sequence counts both"
+              Expect.equal (occurrences "id: 3\n" body.Text) 1 "Seq 3 once"
+              Expect.equal l.Connections[0].Model 2 "neither step's transition was lost"
+              Expect.equal l.Connections[0].Frame 3L "and the remote frame sequence counts boot baseline + both patches"
               abort.Cancel()
               let! ended = within running
               Expect.isTrue ended "the stream ends with its client"
@@ -263,15 +263,15 @@ let tests =
 
               let! a = click l token (Some "tab-a")
               Expect.equal a 204 "tab A clicks"
-              let! reachedA = within (bodyA.Contains "id: 1")
+              let! reachedA = within (bodyA.Contains "id: 2")
               Expect.isTrue reachedA "tab A's frame reaches tab A"
               Expect.isFalse (bodyB.Text.Contains "id: ") "and not tab B"
-              Expect.equal l.Connections[0].Session.Model 1 "tab A's session moved"
-              Expect.equal l.Connections[1].Session.Model 0 "tab B's did not"
+              Expect.equal l.Connections[0].Model 1 "tab A's session moved"
+              Expect.equal l.Connections[1].Model 0 "tab B's did not"
 
               let! b = click l token (Some "tab-b")
               Expect.equal b 204 "tab B clicks"
-              let! reachedB = within (bodyB.Contains "id: 1")
+              let! reachedB = within (bodyB.Contains "id: 2")
               Expect.isTrue reachedB "tab B's frame reaches tab B"
               Expect.equal (occurrences "id: " bodyA.Text) 1 "tab A's stream carries only its own frame"
               Expect.isFalse runA.IsCompleted "tab A's stream is still open"

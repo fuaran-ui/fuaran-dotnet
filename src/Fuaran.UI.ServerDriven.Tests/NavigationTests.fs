@@ -175,20 +175,25 @@ let tests =
               Expect.isTrue called "a non-nav (Dispatch) event flowed through the fallback step"
           }
 
-          test "LiveConnection.EnableRouting drives navigation through the channel" {
+          test "RemoteSession.EnableRouting drives navigation through the channel" {
               let channel = InMemoryChannel()
-              let conn = LiveConnection("c", session (), channel)
+              let conn = RemoteSession("c", session (), channel)
               conn.EnableRouting resolver
 
               channel.Send(clickEv "go-about")
 
-              Expect.equal (canon conn.Session.Tree) (canon aboutTree) "connection swapped to /about"
+              Expect.equal (canon conn.Tree) (canon aboutTree) "connection swapped to /about"
 
+              // Phase 3271 (D116 (d)): view patches travel as Frame.Patch and
+              // client effects travel separately via Session.Effect so resync
+              // never replays PushState.
               match channel.Pushed with
-              | [ frame ] ->
-                  Expect.equal frame.Effects [ ClientEffect.PushState "/about" ] "pushState frame pushed"
-                  Expect.isNonEmpty frame.Patches "in-place swap patches pushed"
-              | other -> failtestf "expected one navigation frame, got %A" other
+              | [ patchFrame; effectFrame ] ->
+                  Expect.isNonEmpty patchFrame.Patches "in-place swap patches pushed"
+                  Expect.isEmpty patchFrame.Effects "patch frame carries no client effect"
+                  Expect.isEmpty effectFrame.Patches "effect frame carries no patches"
+                  Expect.equal effectFrame.Effects [ ClientEffect.PushState "/about" ] "pushState effect frame pushed"
+              | other -> failtestf "expected separated patch and effect frames, got %A" other
           }
 
           test "ClientEffect.PushState encodes to tagged camelCase JSON" {
@@ -278,7 +283,7 @@ let popstatePolicyTests =
           }
 
           test
-              "a policy-refused popstate and dispatched Action.Navigate both fire OnReject and push no frame on LiveConnection" {
+              "a policy-refused popstate and dispatched Action.Navigate both fire OnReject and push no frame on RemoteSession" {
               let resolverCalls = ResizeArray<string>()
               let rejects = ResizeArray<RejectReason>()
 
@@ -296,7 +301,7 @@ let popstatePolicyTests =
                       OnReject = rejects.Add }
 
               let channel = InMemoryChannel()
-              let conn = LiveConnection("c", sessionWith services policyTree, channel)
+              let conn = RemoteSession("c", sessionWith services policyTree, channel)
               conn.EnableRouting trackingResolver
 
               channel.Send(popstateEv "/admin")
@@ -304,7 +309,7 @@ let popstatePolicyTests =
 
               Expect.isEmpty resolverCalls "resolver is never called on either refused path"
               Expect.isEmpty channel.Pushed "no frame is pushed on either refused path"
-              Expect.equal (canon conn.Session.Tree) (canon policyTree) "session tree is unchanged"
+              Expect.equal (canon conn.Tree) (canon policyTree) "session tree is unchanged"
               Expect.equal rejects.Count 2 "OnReject fired for both popstate and dispatched Action.Navigate"
 
               for r in rejects do

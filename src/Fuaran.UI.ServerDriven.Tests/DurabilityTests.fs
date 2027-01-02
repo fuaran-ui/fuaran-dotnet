@@ -20,7 +20,7 @@ module Fuaran.UI.ServerDriven.Tests.DurabilityTests
 //         change; enabling durability does not alter the pushed frames).
 //
 // The store is exercised directly (driver-agnostic) for reconstruction, plus
-// through `LiveConnection.EnableDurability` for the journal/checkpoint wiring.
+// through `RemoteSession.EnableDurability` for the journal/checkpoint wiring.
 
 open System
 open Expecto
@@ -83,7 +83,7 @@ let tests =
               let channel = InMemoryChannel()
 
               let conn =
-                  LiveConnection("c1", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("c1", init (DriverServices.createPermissive stubRender) update view 0, channel)
 
               conn.EnableDurability(store, checkpointEvery = 2, clock = fixedClock)
 
@@ -91,7 +91,7 @@ let tests =
               channel.Send(ev "c1" "inc")
               channel.Send(ev "c1" "inc")
 
-              Expect.equal conn.Session.Model 3 "three steps accumulated before the crash"
+              Expect.equal conn.Model 3 "three steps accumulated before the crash"
               let headSeq = conn.DurableSequence
 
               // "Restart": the in-memory session (conn/channel) is gone; only the
@@ -108,7 +108,7 @@ let tests =
               let channel = InMemoryChannel()
 
               let conn =
-                  LiveConnection("c2", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("c2", init (DriverServices.createPermissive stubRender) update view 0, channel)
               // checkpointEvery defaults to 0 → never auto-checkpoints; the journal
               // alone must carry the full state.
               conn.EnableDurability(store, clock = fixedClock)
@@ -129,7 +129,7 @@ let tests =
               let chA = InMemoryChannel()
 
               let connA =
-                  LiveConnection("s1", init (DriverServices.createPermissive stubRender) update view 0, chA)
+                  RemoteSession("s1", init (DriverServices.createPermissive stubRender) update view 0, chA)
 
               connA.EnableDurability(shared, checkpointEvery = 1, clock = fixedClock)
               chA.Send(ev "s1" "inc")
@@ -141,7 +141,7 @@ let tests =
               let chB = InMemoryChannel()
 
               let connB =
-                  LiveConnection("s1", init (DriverServices.createPermissive stubRender) update view 0, chB)
+                  RemoteSession("s1", init (DriverServices.createPermissive stubRender) update view 0, chB)
 
               connB.EnableDurability(shared, clock = fixedClock)
 
@@ -267,13 +267,13 @@ let tests =
 
               let store = SessionStore.inMemory<Msg> ()
               let channel = InMemoryChannel()
-              let conn = LiveConnection("d1", init services update view 0, channel)
+              let conn = RemoteSession("d1", init services update view 0, channel)
               conn.EnableDurability(store, clock = fixedClock)
 
               channel.Send(ev "d1" "inc")
               channel.Send(ev "d1" "inc")
 
-              Expect.equal conn.Session.Model 2 "session stepped under durability"
+              Expect.equal conn.Model 2 "session stepped under durability"
               Expect.isGreaterThan hostOps 0 "the host's own OnApply sink still fires (FGP 5 preserved)"
               Expect.equal (List.length channel.Pushed) 2 "exactly the same two frames the non-durable path pushes"
 
@@ -288,13 +288,13 @@ let tests =
               let channel = InMemoryChannel()
 
               let conn =
-                  LiveConnection("p1", init (DriverServices.createPermissive stubRender) update view 0, channel)
+                  RemoteSession("p1", init (DriverServices.createPermissive stubRender) update view 0, channel)
 
               channel.Send(ev "p1" "inc")
               channel.Send(ev "p1" "inc")
 
-              Expect.equal conn.Session.Model 2 "stepped"
-              Expect.equal conn.Sequence 2 "frame sequence advanced exactly as before"
+              Expect.equal conn.Model 2 "stepped"
+              Expect.equal conn.Frame 3L "view frame sequence advanced from boot baseline 1"
               Expect.equal (List.length channel.Pushed) 2 "two frames, no durability side effects"
           }
 

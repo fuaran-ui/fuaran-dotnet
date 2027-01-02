@@ -58,17 +58,17 @@ type internal IReattachable =
 
 [<AutoOpen>]
 module LiveConnectionHandle =
-    /// Erase a typed `LiveConnection` + its `SseChannel` to an `ILiveConnection`.
-    let toHandle (conn: LiveConnection<'Model, 'Msg>) (channel: SseChannel) : ILiveConnection =
+    /// Erase a typed `RemoteSession` + its `SseChannel` to an `ILiveConnection`.
+    let toHandle (session: RemoteSession<'Model, 'Msg>) (channel: SseChannel) : ILiveConnection =
         { new ILiveConnection with
-            member _.Handle ev = conn.Handle ev
-            member _.Resync lastSeq = conn.Resync lastSeq |> ignore
+            member _.Handle ev = session.Handle ev |> ignore
+            member _.Resync lastSeq = session.Reattach(lastSeq, ignore)
             member _.Channel = channel }
 
     /// Phase 1928 — erase a connection built over a `RelayChannel` to a handle a
-    /// reconnecting stream can re-attach to. Since Phase 3119 the connection is
-    /// the host-supplied one (the built-in `LiveConnection` among them), and
-    /// `resync` is what `ILiveConnection.Resync` does for it.
+    /// reconnecting stream can re-attach to. Since Phase 3119 / Phase 3271 the
+    /// connection is `LiveHostConnection` (including `RemoteSession.ToHostConnection`),
+    /// and `resync` is what `ILiveConnection.Resync` does for it.
     let internal toReattachableHandle
         (conn: LiveHostConnection)
         (resync: int -> unit)

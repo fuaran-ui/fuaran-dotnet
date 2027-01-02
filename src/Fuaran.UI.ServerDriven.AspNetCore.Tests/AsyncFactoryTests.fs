@@ -201,11 +201,11 @@ let tests =
                     Payload = Map.empty
                     LastSeq = 0 }
 
-              let! first = within (body.Contains "id: 1")
+              let! first = within (body.Contains "id: 2")
               Expect.isTrue first "the click's own frame streamed"
-              Expect.isFalse (body.Text.Contains "id: 2") "the effect has not answered yet"
+              Expect.isFalse (body.Text.Contains "id: 3") "the effect has not answered yet"
               release.SetResult()
-              let! second = within (body.Contains "id: 2")
+              let! second = within (body.Contains "id: 3")
               Expect.isTrue second "the effect's message streamed a frame"
 
               abort.Cancel()

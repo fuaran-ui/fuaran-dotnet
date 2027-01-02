@@ -117,12 +117,24 @@ fields and matching `LiveAppConfig.Limits` identically:
 - **Outbound queue cap:** `OutboundQueueCapacity` (**256** frames, matching
   `WsDefaults.FrameQueueCapacity`) closes a stalled socket on overflow so the
   client reconnect-replays via `?lastSeq=`.
+- **Session fixed ring and resync history (Phase 3271):** `InboundQueueCapacity`
+  (**64** envelopes, sizing each `RemoteSession`'s `Fuaran.MVU.Kernel.FixedRing`;
+  a full ring closes the socket with **1013** while keeping the connection
+  registered for reconnect) and `ReplayHistoryCapacity` (**512** view frames
+  retained in `Fuaran.MVU.Remote.Session` for reconnect resync).
+- **Channel and principal admission (`LiveWsConfig.Channel`, Phase 3271):**
+  each built-in connection opens a `RemoteSession` on `config.Channel`
+  (`RemoteSession.defaultChannel` by default; setting
+  `Fuaran.MVU.Remote.Channel.named "..."` with `Anonymous = None` refuses
+  unauthenticated upgrades pre-accept with **401**) and invokes
+  `config.ConfigureConnection` with the resolved principal and `RemoteSession`.
 
 `GET /live/ws` upgrades to a WebSocket; the same socket carries outbound frames
 (`FrameWire.encodeJson` — raw JSON, no SSE `id:`/`event:` framing, each carrying
-its `seq`) and inbound events (parsed → `LiveConnection.Handle` → G1 → driver →
-frames back). The client's WebSocket adapter replaces only the `connect`/`send`
-half of a client; the patch/effect/delegation core is identical.
+its `seq`) and inbound events (parsed → `RemoteSession.Handle` → G1 →
+`Fuaran.MVU.Runtime` → frames back). The client's WebSocket adapter replaces
+only the `connect`/`send` half of a client; the patch/effect/delegation core is
+identical.
 
 ## Reconnecting
 

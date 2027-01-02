@@ -3,7 +3,7 @@ module Fuaran.UI.ServerDriven.Tests.AsyncSeamTests
 // ─── Phase 2170: the server-driven session seams can await ─────────────────
 //
 // Two seams, each beside its synchronous form: an update that returns awaited
-// effects (`Driver.initWithEffects` + `LiveConnection.EnableEffects`), and a
+// effects (`Driver.initWithEffects` + `RemoteSession.EnableEffects`), and a
 // session factory that awaits (`AsyncSessionFactory.start`, which the two
 // transports' async maps call). What is pinned here is the claim the phase
 // makes about each — work that never completes blocks neither the caller's
@@ -93,7 +93,7 @@ let private connect connId (update: EffectfulUpdate<Model, Msg>) =
         initWithEffects (DriverServices.createPermissive render) update view []
 
     let channel = InMemoryChannel()
-    let conn = LiveConnection(connId, session, channel)
+    let conn = RemoteSession(connId, session, channel)
     let faults = Collections.Concurrent.ConcurrentQueue<exn>()
     conn.EnableEffects(outbox, faults.Enqueue)
     channel, conn, faults
@@ -127,12 +127,12 @@ let tests =
                   "Handle returned while its effect was still pending"
 
               // The synchronous step is done and pushed before the effect answers.
-              Expect.equal conn.Session.Model [ "click:a" ] "the step applied without awaiting its effect"
-              Expect.equal conn.Sequence 1 "the step's frame was pushed"
+              Expect.equal conn.Model [ "click:a" ] "the step applied without awaiting its effect"
+              Expect.equal conn.Frame 2L "the step's frame was pushed"
 
               gate.SetResult()
-              Expect.isTrue (eventually (fun () -> conn.Sequence = 2)) "the fed-back message pushed a second frame"
-              Expect.equal conn.Session.Model [ "click:a"; "loaded:a" ] "the effect's message was folded through update"
+              Expect.isTrue (eventually (fun () -> conn.Frame = 3L)) "the fed-back message pushed a second frame"
+              Expect.equal conn.Model [ "click:a"; "loaded:a" ] "the effect's message was folded through update"
               Expect.isEmpty faults "no fault"
           }
 
@@ -158,14 +158,12 @@ let tests =
               send channel (click "c1" "b")
               // Long enough for an unordered runner to apply both fast effects.
               Thread.Sleep 300
-              Expect.equal conn.Session.Model [] "nothing overtook the pending first effect"
+              Expect.equal conn.Model [] "nothing overtook the pending first effect"
               first.SetResult()
 
-              Expect.isTrue
-                  (eventually (fun () -> List.length conn.Session.Model = 3))
-                  "every effect answered within the bound"
+              Expect.isTrue (eventually (fun () -> List.length conn.Model = 3)) "every effect answered within the bound"
 
-              Expect.equal conn.Session.Model [ "a1"; "a2"; "b1" ] "awaited in the order returned"
+              Expect.equal conn.Model [ "a1"; "a2"; "b1" ] "awaited in the order returned"
           }
 
           test "an effect that never completes blocks neither the session loop nor another session" {
@@ -192,10 +190,10 @@ let tests =
 
               Expect.isTrue (sends.Wait bound) "Handle returned without awaiting a never-completing effect"
 
-              Expect.equal stuck.Session.Model [ "a"; "b" ] "the stuck session still steps inbound events"
+              Expect.equal stuck.Model [ "a"; "b" ] "the stuck session still steps inbound events"
 
               Expect.isTrue
-                  (eventually (fun () -> free.Session.Model = [ "a"; "loaded:a" ]))
+                  (eventually (fun () -> free.Model = [ "a"; "loaded:a" ]))
                   "the other session's effect ran while this one's never answers"
           }
 
@@ -210,7 +208,7 @@ let tests =
 
               let channel, conn, faults = connect "c1" update
               send channel (click "c1" "a")
-              Expect.isTrue (eventually (fun () -> conn.Session.Model = [ "next" ])) "the next effect still ran"
+              Expect.isTrue (eventually (fun () -> conn.Model = [ "next" ])) "the next effect still ran"
 
               Expect.isTrue
                   (faults |> Seq.exists (fun ex -> ex.Message = "store unreachable"))
@@ -234,9 +232,12 @@ let tests =
               let channel, conn, _ = connect "c1" update
 
               // The fold's FIRST message returns an effect, its second throws:
-              // the step did not happen, so the effect must die with it.
-              Expect.throws (fun () -> channel.Send(click "c1" "ab")) "the throwing update propagates as before"
-              Expect.equal conn.Session.Model [] "the session did not move"
+              // Fuaran.MVU.Runtime refuses the whole step (`UpdateThrew`), so
+              // the model does not move and the uncommitted outbox effect is
+              // discarded with it.
+              send channel (click "c1" "ab")
+              Expect.isNonEmpty conn.StepRefusals "the throwing update is recorded as a step refusal"
+              Expect.equal conn.Model [] "the session did not move"
 
               send channel (click "c1" "a")
               Expect.isTrue (eventually (fun () -> ran.Value = 1)) "the surviving step's effect ran"
@@ -254,14 +255,14 @@ let tests =
                   initWithEffects (DriverServices.createPermissive render) update view []
 
               let channel = InMemoryChannel()
-              let conn = LiveConnection("c1", session, channel)
+              let conn = RemoteSession("c1", session, channel)
               send channel (click "c1" "a")
               send channel (click "c1" "b")
               Expect.equal outbox.Pending 2 "held until the runner is on"
-              Expect.equal conn.Session.Model [] "nothing ran"
+              Expect.equal conn.Model [] "nothing ran"
 
               conn.EnableEffects(outbox, ignore)
-              Expect.isTrue (eventually (fun () -> conn.Session.Model = [ "a"; "b" ])) "ran in order once enabled"
+              Expect.isTrue (eventually (fun () -> conn.Model = [ "a"; "b" ])) "ran in order once enabled"
               Expect.equal outbox.Pending 0 "the outbox drained"
           }
 
@@ -277,10 +278,10 @@ let tests =
                       []
 
               let channel = InMemoryChannel()
-              let conn = LiveConnection("c1", session, channel)
+              let conn = RemoteSession("c1", session, channel)
               send channel (click "c1" "a")
-              Expect.equal conn.Session.Model [ "a" ] "a sync session steps exactly as before"
-              Expect.equal conn.Sequence 1 "and pushes its frame"
+              Expect.equal conn.Model [ "a" ] "a sync session steps"
+              Expect.equal conn.Frame 2L "and pushes its frame"
           }
 
           testList
