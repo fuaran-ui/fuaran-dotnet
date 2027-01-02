@@ -347,7 +347,7 @@ DisplayKind =
 InputKind =
 | Form { fields:FormField[]; onSubmit:Action; submitLabel:TextSource; disabled?:Binding_bool }
 | Filters { items:FilterSpec[] }
-| Button { label:TextSource; onClick:Action; affordance?:Affordance; disabled?:Binding_bool; icon?:str }
+| Button { label:TextSource; affordance?:Affordance; disabled?:Binding_bool; icon?:str; menu?:ButtonMenuItem[]; onClick?:Action }
 | Toggle { label:TextSource; value:Binding_bool; affordance?:Affordance; appearance?:"Switch"|"Checkbox"; disabled?:Binding_bool }
 | FileUpload { accept:str[]; label:TextSource; acceptPaste?:bool; capture?:"Camera"|"Microphone"; destination?:str; disabled?:Binding_bool; dropTarget?:bool; maxBytes?:int; maxFiles?:int; multiple?:bool }
 | Select { label:TextSource; source:Binding_list_SelectOption; affordance?:Affordance; disabled?:Binding_bool; groups?:SelectOptionGroup[]; multiple?:bool; placeholder?:TextSource; value?:Binding_str_choice; values?:Binding_list_str }
@@ -755,6 +755,7 @@ TransformStep =
 Accessibility { describedBy?:str; hidden?:Binding_bool; label?:Binding_str; labelledBy?:str; liveRegion?:"polite"|"assertive"|"off"; role?:str; speak?:TextSource }
 Affordance { aliases?:AffordanceAlias[]; clearable?:bool; description?:str; neverControllable?:bool; patterns?:str[]; readPatterns?:str[] }
 AffordanceAlias { alias:str; value:str }
+ButtonMenuItem { action:Action; label:TextSource; disabled?:bool; icon?:str; tone?:ToneVariant }
 ChartHandle { label:TextSource; moves:ChartHandleMove; stateKey:str; step?:num }
 ChartInterval { low:str; high:str }
 ChartRegion { key:str; outline:num[][]; label?:TextSource; labelAt?:DrawPoint }

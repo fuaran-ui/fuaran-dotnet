@@ -1430,7 +1430,7 @@ let private makeRemoteProbeSession (onUpdateHook: unit -> unit) : LiveSession<in
                         [ Fuaran.UI.Fuaran.button
                               "go"
                               { Fuaran.UI.Defaults.button<int> with
-                                  OnClick = Fuaran.UI.Types.Action.Dispatch 1 }
+                                  OnClick = Some(Fuaran.UI.Types.Action.Dispatch 1) }
                           Fuaran.UI.Fuaran.markdown "status" (string count) ] })
         0
 

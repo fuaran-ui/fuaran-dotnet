@@ -636,7 +636,7 @@ let private loopTree: Node<obj> =
                       "call"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "call"
-                          OnClick = Action.Call("/handlers/x", None, None) } ] }
+                          OnClick = Some(Action.Call("/handlers/x", None, None)) } ] }
 
 /// `DurableInterpreterTests`' tree: the two nodes its refresh handler
 /// addresses.

@@ -609,7 +609,7 @@ let tests =
                           NodeKind.Button
                               { Defaults.button with
                                   Label = TextSource.Literal "Show"
-                                  OnClick = Action.SetState("banner.shown", Some(Fuaran.Core.JBool true), None) } }
+                                  OnClick = Some(Action.SetState("banner.shown", Some(Fuaran.Core.JBool true), None)) } }
 
               let tree =
                   { leaf "root" with

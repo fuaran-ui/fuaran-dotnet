@@ -2112,6 +2112,20 @@ let private keyBindingRecord =
       Inline = false
       Params = [] }
 
+/// One item in a `Button`'s secondary action menu (`ButtonSpec.menu`, Phase 3341, D118).
+/// Field order is Ordinal (`action` < `disabled` < `icon` < `label` < `tone`).
+let private buttonMenuItemRecord =
+    { Name = "ButtonMenuItem"
+      Fields =
+        [ req "action" (TUnion("Action", []))
+          omit "disabled" TBool (VBool false)
+          opt "icon" TStr
+          req "label" (TUnion("TextSource", []))
+          omit "tone" (TEnum "ToneVariant") (VEnum "Default") ]
+      Annotations = Annotations.Empty
+      Inline = false
+      Params = [] }
+
 /// Phase 2517 — the AFFORDANCE a field-bearing node declares: how an agent-initiated
 /// instruction may address it, over and above what `Operability.derive` reads off the
 /// node itself (its name, label and value space). Every member is omit-at-default, so
@@ -3249,7 +3263,12 @@ let inputKinds: IdlKind list =
         Annotations = Annotations.Empty
         Fields =
           [ req "label" (TUnion("TextSource", []))
-            req "onClick" (TUnion("Action", []))
+            // Phase 3341 (D118) — `onClick` is optional when `menu` is non-empty
+            // (pure action-menu button); decoders, schema.json, UpdatePropReach,
+            // and FUARAN227 refuse when neither `onClick` nor non-empty `menu`
+            // is supplied. Existing single-action Button fixtures remain 100%
+            // byte-identical (`menu` omits at `[]`).
+            opt "onClick" (TUnion("Action", []))
             opt "icon" TStr
             // WIRE_FORMAT.md §10.1 — `ButtonSpec.Tooltip` is typed surface but
             // NOT wire vocabulary: never emitted, restored to `None` on decode.
@@ -3259,7 +3278,11 @@ let inputKinds: IdlKind list =
             hostOnly "tooltip" "TextSource option" "None"
             opt "disabled" (bindingOf TBool)
             // Phase 2517 — appended, absent-at-`None`. WIRE_FORMAT §31.
-            opt "affordance" (TRecord("Affordance", [])) ] }
+            opt "affordance" (TRecord("Affordance", []))
+            // Phase 3341 (D118) — optional bounded secondary action menu list
+            // (`MaxButtonMenuItems = 32`, WIRE_FORMAT §3.6.54 / §21.13). Omitted
+            // when empty so every pre-3341 Button document stays byte-identical.
+            omit "menu" (TList(TRecord("ButtonMenuItem", []))) (VList []) ] }
       // Phase 2538 (D104) — standalone boolean input control outside Form/Filters.
       // Positional tag sharing (§11.4 / D40): `Toggle` at node position is this
       // Input kind; `Toggle` inside `Form.fields[]` / `Filters.items[]` is
@@ -4679,6 +4702,7 @@ let private declared: Idl =
           drawingManipulationRecord
           invokeArgRecord
           keyBindingRecord
+          buttonMenuItemRecord
           affordanceAliasRecord
           affordanceRecord
           selectOptionRecord
@@ -4875,16 +4899,20 @@ let private docs: (string * string) list =
       "Optional container-scoped `--fuaran-*` CSS custom-property overrides emitted on this container element without leaking to siblings or ancestors. Omitted when `None`."
       "kind-field:Box.keyBindings",
       "Optional bounded keyboard bindings mapping closed `BoxKey` names to typed `Action`s routed through default-deny `CanDispatch` on a focusable container (`tabindex=\"0\"` when non-empty). Omitted when empty."
-      "kind:Button", "Input kind (§4b): a clickable control that dispatches an `Action`."
+      "kind:Button",
+      "Input kind (§4b): a clickable control that dispatches an `Action` or opens a compact secondary action `menu`."
       "kind-field:Button.label", "The visible button text."
-      "kind-field:Button.onClick", "The `Action` dispatched when the button is activated."
+      "kind-field:Button.onClick",
+      "The primary `Action` dispatched when the button is activated. Optional when `menu` is non-empty (pure action-menu button); supplying neither `onClick` nor a non-empty `menu` is refused."
       "kind-field:Button.icon", "An optional icon name rendered with the label. Omitted means no icon."
       "kind-field:Button.tooltip",
       "Superseded host-only hint that never reaches the wire (§10.1); use the node-level `Tooltip` trait instead."
       "kind-field:Button.disabled",
-      "A binding that disables the button while it resolves to `true`. Omitted means always enabled."
+      "A binding that disables the button (and any secondary `menu` items) while it resolves to `true`. Omitted means always enabled."
       "kind-field:Button.affordance",
       "The operability `Affordance` declaring how an agent-initiated instruction may address this control (§31). Omitted means none beyond what the node already says."
+      "kind-field:Button.menu",
+      "Optional bounded secondary action items (`ButtonMenuItem`, at most `MaxButtonMenuItems = 32` per §21.13). Renders a split primary-plus-chevron button when `onClick` is present, or a single menu-trigger button when `onClick` is omitted. Omitted when empty."
       "kind:Callout",
       "Display kind (§4b): an inline banner for a status, tier or mode message, sized for content blocks."
       "kind-field:Callout.body", "The callout's message text."
@@ -6735,6 +6763,18 @@ let private docs: (string * string) list =
       "Optional row property name: when boolean `true`, the rendered button carries native `disabled` and suppresses click dispatch."
       "record-field:ButtonGroupItem.labelField",
       "Optional row property name: when it resolves to a non-empty string, overrides `label` for that row."
+      "record:ButtonMenuItem",
+      "One secondary action item in `ButtonSpec.menu` (§3.6.54), routed through the host's default-deny `CanDispatch` gate."
+      "record-field:ButtonMenuItem.action",
+      "The `Action` dispatched through `CanDispatch` when the reader activates this menu item."
+      "record-field:ButtonMenuItem.disabled",
+      "Whether this individual menu item is unavailable (`disabled` + `aria-disabled=\"true\"`). Omitted on the wire at `false`."
+      "record-field:ButtonMenuItem.icon",
+      "Optional non-empty leading icon identifier rendered beside the item label. Omitted means no icon."
+      "record-field:ButtonMenuItem.label",
+      "Required non-empty visible and accessible `TextSource` label of the menu item."
+      "record-field:ButtonMenuItem.tone",
+      "Semantic `ToneVariant` styling for the menu item (for example `Critical` for a destructive secondary action). Omitted on the wire at `Default`."
       "record:ChartInterval", "A chart interval: the columns holding each datum's low and high ends."
       "record-field:ChartInterval.low", "The column holding each datum's low end, in the value axis's units."
       "record-field:ChartInterval.high", "The column holding each datum's high end, in the value axis's units."

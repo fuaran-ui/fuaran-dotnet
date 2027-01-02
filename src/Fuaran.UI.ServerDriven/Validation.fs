@@ -426,6 +426,17 @@ let private tryNum key (p: Map<string, LiveValue>) =
     | Some(LiveValue.Num n) -> Some n
     | _ -> None
 
+let private tryMenuIndex (p: Map<string, LiveValue>) : Result<int option, string> =
+    match Map.tryFind "menuIndex" p with
+    | None -> Ok None
+    | Some(LiveValue.Num n) when
+        not (System.Double.IsNaN n)
+        && not (System.Double.IsInfinity n)
+        && n = System.Math.Floor n
+        ->
+        Ok(Some(int n))
+    | Some _ -> Error "menuIndex must be an integer"
+
 /// The `string option` a Select / Choice change carries: `Str` → `Some`,
 /// explicit `Null` (or absent) → `None`.
 let private selectValue (p: Map<string, LiveValue>) : string option = tryStr "value" p
@@ -443,6 +454,13 @@ let private tabTargetIndex (spec: TabsSpec<'Msg>) (ev: LiveEvent) : int option =
 let private disabledDetail (sources: Fuaran.UI.BindingSources) (node: Node<'Msg>) (ev: LiveEvent) : string option =
     match node.Kind with
     | NodeKind.Button spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
+    | NodeKind.Button spec ->
+        match tryMenuIndex ev.Payload with
+        | Ok(Some idx) ->
+            match List.tryItem idx spec.Menu with
+            | Some item when item.Disabled -> Some "menu item is disabled"
+            | _ -> None
+        | _ -> None
     | NodeKind.Select spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
     | NodeKind.Form spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
     | NodeKind.FileUpload spec when isDisabledBinding sources spec.Disabled -> Some "control is disabled"
@@ -468,6 +486,22 @@ let private boundsCheck
     (ev: LiveEvent)
     : Result<unit, RejectReason> =
     match node.Kind with
+    | NodeKind.Button spec when ev.Event = "click" ->
+        if Map.containsKey "open" ev.Payload then
+            Ok()
+        else
+            match tryMenuIndex ev.Payload with
+            | Error msg -> Error(RejectReason.PayloadOutOfBounds(ev.NodeId, msg))
+            | Ok(Some idx) ->
+                if idx >= 0 && idx < spec.Menu.Length then
+                    Ok()
+                else
+                    Error(RejectReason.PayloadOutOfBounds(ev.NodeId, "menuIndex is out of bounds for Button.menu"))
+            | Ok None ->
+                if spec.OnClick.IsSome then
+                    Ok()
+                else
+                    Error(RejectReason.PayloadOutOfBounds(ev.NodeId, "action-menu Button click requires menuIndex"))
     | NodeKind.Select(spec) when ev.Event = "change" ->
         match spec.Source, selectValue ev.Payload with
         | Binding.Static(Some options), Some chosen ->
@@ -666,7 +700,18 @@ let private resolveActionWith
                 tok = k)
             |> Option.map _.Action
         | None -> None
-    | NodeKind.Button(spec) -> Some spec.OnClick
+    | NodeKind.Button(spec) ->
+        if Map.containsKey "open" ev.Payload then
+            None
+        else
+            match tryMenuIndex ev.Payload with
+            | Ok(Some idx) ->
+                spec.Menu
+                |> List.tryItem idx
+                |> Option.filter (fun item -> not item.Disabled)
+                |> Option.map _.Action
+            | Ok None -> spec.OnClick
+            | Error _ -> None
     // `OnChange` is optional (Phase 426) — when absent, a single-select whose
     // `Value` binds `Binding.State` writes the chosen option back as a bounded
     // `Action.SetState`, mirroring the renderer's `writeBackTo` so bounded

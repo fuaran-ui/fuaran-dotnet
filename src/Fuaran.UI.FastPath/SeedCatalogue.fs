@@ -1,4 +1,4 @@
-﻿namespace Fuaran.UI
+namespace Fuaran.UI
 
 open Fuaran.Core
 
@@ -108,7 +108,7 @@ module SeedCatalogue =
             id
             { Defaults.button with
                 Label = TextSource.Literal label
-                OnClick = Action.Navigate(TextSource.Literal "cta", NavigateTarget.Self) }
+                OnClick = Some(Action.Navigate(TextSource.Literal "cta", NavigateTarget.Self)) }
 
     // ── ComputeLayer sample: an embedded table + a real transform pipeline ───
     let private salesTable: Table =

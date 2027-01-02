@@ -655,12 +655,12 @@ module Stdlib =
                           "confirm-action-pair-confirm"
                           { Defaults.button with
                               Label = confirmLabel
-                              OnClick = Action.SetState(ConfirmStateKey, Some(JBool true), Option.None) }
+                              OnClick = Some(Action.SetState(ConfirmStateKey, Some(JBool true), Option.None)) }
                       Fuaran.secondaryButton
                           "confirm-action-pair-cancel"
                           { Defaults.button with
                               Label = cancelLabel
-                              OnClick = Action.SetState(ConfirmStateKey, Some(JBool false), Option.None) } ] }
+                              OnClick = Some(Action.SetState(ConfirmStateKey, Some(JBool false), Option.None)) } ] }
 
     let confirmActionPair<'Msg> : StdlibFragment<'Msg> =
         { Name = ConfirmActionPair

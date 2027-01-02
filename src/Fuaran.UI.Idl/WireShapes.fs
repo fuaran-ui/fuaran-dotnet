@@ -375,7 +375,20 @@ let private written: (string * string * Rule option) list =
           plain "Tree" [ "items" ]
           // Group 4 (Phase 2968): the members typed by the host's message type.
           plain "Box" [ "keyBindings" ]
-          plain "Button" [ "onClick" ]
+          [ "Button",
+            "onClick",
+            Some
+                { Reader = "ActionOption"
+                  Assign = None
+                  Refuse =
+                    Some("x.IsNone && List.isEmpty spec.Menu", "a Button carries 'onClick' or a non-empty 'menu'") }
+            "Button",
+            "menu",
+            Some
+                { Reader = "ButtonMenuItemList"
+                  Assign = None
+                  Refuse =
+                    Some("List.isEmpty x && spec.OnClick.IsNone", "a Button carries 'onClick' or a non-empty 'menu'") } ]
           plain "DataGrid" [ "columns" ]
           plain "Filters" [ "items" ]
           plain "Form" [ "fields"; "onSubmit" ]

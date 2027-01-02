@@ -45,7 +45,7 @@ let private view (count: int) : Node<Msg> =
                 [ Fuaran.button
                       "go"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Click }
+                          OnClick = Some(Action.Dispatch Click) }
                   Fuaran.markdown "status" (string count) ] }
 
 let private render (n: Node<Msg>) = $"<f id='{n.Id}'/>"

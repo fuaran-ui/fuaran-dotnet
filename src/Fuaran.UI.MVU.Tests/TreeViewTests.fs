@@ -47,7 +47,7 @@ let private fixture: Node<Msg> =
                       "inc"
                       { Defaults.button with
                           Label = TextSource.Literal "+"
-                          OnClick = Action.dispatch Inc }
+                          OnClick = Some(Action.dispatch Inc) }
                   Fuaran.tabs
                       "tabs"
                       { Defaults.tabs with
@@ -56,16 +56,18 @@ let private fixture: Node<Msg> =
                                     "both"
                                     { Defaults.button with
                                         Label = TextSource.Literal "+-"
-                                        OnClick = Action.chain [ Action.dispatch Inc; Action.dispatch Dec ] }
+                                        OnClick = Some(Action.chain [ Action.dispatch Inc; Action.dispatch Dec ]) }
                                 Fuaran.button
                                     "ask"
                                     { Defaults.button with
                                         Label = TextSource.Literal "?"
                                         OnClick =
-                                            Action.Confirm(
-                                                TextSource.Literal "Sure?",
-                                                Action.dispatch Confirmed,
-                                                Some(Action.dispatch Cancelled)
+                                            Some(
+                                                Action.Confirm(
+                                                    TextSource.Literal "Sure?",
+                                                    Action.dispatch Confirmed,
+                                                    Some(Action.dispatch Cancelled)
+                                                )
                                             ) } ] }
                   Fuaran.form
                       "form"
@@ -81,7 +83,7 @@ let private fixture: Node<Msg> =
                                     "dec"
                                     { Defaults.button with
                                         Label = TextSource.Literal "-"
-                                        OnClick = Action.dispatch Dec } ] } ] }
+                                        OnClick = Some(Action.dispatch Dec) } ] } ] }
 
 let private sources: BindingSources =
     { BindingSources.empty with
@@ -106,7 +108,9 @@ let rec private messages (tree: Node<'m>) : 'm list =
 
     let here =
         match tree.Kind with
-        | NodeKind.Button s -> ofAction s.OnClick
+        | NodeKind.Button s ->
+            (s.OnClick |> Option.map ofAction |> Option.defaultValue [])
+            @ (s.Menu |> List.collect (fun m -> ofAction m.Action))
         | NodeKind.Form s ->
             (s.Fields
              |> List.collect (fun field ->

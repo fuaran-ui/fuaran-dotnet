@@ -89,7 +89,7 @@ let private counterTree (draftKey: string) (model: Model) : Node<Msg> =
                       "inc"
                       { Defaults.button with
                           Label = TextSource.Literal "Increment"
-                          OnClick = Action.dispatch Increment }
+                          OnClick = Some(Action.dispatch Increment) }
                   Fuaran.form
                       "draft-form"
                       { Defaults.form with

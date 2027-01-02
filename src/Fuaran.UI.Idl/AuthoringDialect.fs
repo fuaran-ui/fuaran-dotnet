@@ -79,6 +79,11 @@ let structuralChildren: DialectElement list =
       // Singular-of-the-field — the ordinary case.
       child "Item" "List.items" "one item of the list" []
       child
+          "MenuItem"
+          "Button.menu"
+          "one ButtonMenuItem of a split or pure action-menu button (Phase 3341)"
+          [ "label"; "icon"; "disabled"; "tone"; "navigate"; "notify-channel" ]
+      child
           "TreeItem"
           "Tree.items"
           "one TreeItem, and the only structural element that nests INSIDE ITSELF (Phase 1120). Not an overloaded <Item>: the attribute table is keyed by element name, so an `id`/`label`/`icon` row on <Item> would make `<Item id=\"x\">` inside a <List> analyzer-clean while the translator ignored it"
@@ -314,6 +319,8 @@ let unspelledFields: (string * string) list =
 let attributeOnly: (string * string) list =
     [
       // Record flattenings.
+      "Button.split",
+      "flattening — when true on a <Button> carrying <MenuItem> children, keeps the primary click action (split button); when false/omitted with <MenuItem> children, omits onClick (pure menu button)"
       "Mount.two-way", "flattening — with `message-shape`, authors the GuestChannel record"
       "Mount.message-shape", "flattening — with `two-way`, authors the GuestChannel record"
       "DataGrid.default-sort-column", "flattening — with `default-sort-direction`, authors the DefaultSort record"

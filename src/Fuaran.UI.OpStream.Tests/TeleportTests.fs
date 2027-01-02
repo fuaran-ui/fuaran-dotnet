@@ -1,4 +1,4 @@
-﻿module Fuaran.UI.OpStream.Tests.TeleportTests
+module Fuaran.UI.OpStream.Tests.TeleportTests
 
 // Phase 1152 — `Action.Dispatch` carries the IDL's `inProcessOnly` marking, which
 // the generator renders as `[<Obsolete(…, false)>]`: FS0044 at every mention, and
@@ -80,7 +80,7 @@ let private exemplarTree () : Node<TestMsg> =
                   { Defaults.button with
                       Label = TextSource.Literal "Share this session"
                       // Wire-survivable: rides the bundle as data.
-                      OnClick = Action.WriteToClipboard(TextSource.Literal "https://demo.example/teleport") } ] }
+                      OnClick = Some(Action.WriteToClipboard(TextSource.Literal "https://demo.example/teleport")) } ] }
 
 let private exemplarState: Map<string, JVal> =
     Map.ofList

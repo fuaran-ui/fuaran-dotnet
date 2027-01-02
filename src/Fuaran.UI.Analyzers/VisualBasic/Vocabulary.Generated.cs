@@ -19,7 +19,7 @@ internal static partial class Vocabulary
     /// <summary>Structural child elements — children of a kind, not kinds themselves.</summary>
     public static readonly ImmutableHashSet<string> Structural = ImmutableHashSet.Create(
         StringComparer.Ordinal,
-        "Body", "Case", "Cell", "Child", "Column", "Default", "EventMarker", "Fallback", "Field", "Filter", "Handle", "Header", "Item", "Marker", "Option", "Prop", "RangeBand", "ReferenceLine", "ReferenceLineX", "Region", "Row", "Series", "Source", "Step", "Tone", "Track", "TreeItem");
+        "Body", "Case", "Cell", "Child", "Column", "Default", "EventMarker", "Fallback", "Field", "Filter", "Handle", "Header", "Item", "Marker", "MenuItem", "Option", "Prop", "RangeBand", "ReferenceLine", "ReferenceLineX", "Region", "Row", "Series", "Source", "Step", "Tone", "Track", "TreeItem");
 
     /// <summary>Attributes every element admits: node-envelope traits rather than fields of any one kind.</summary>
     private static readonly ImmutableHashSet<string> Universal =
@@ -35,7 +35,7 @@ internal static partial class Vocabulary
         void Add(string el, params string[] attrs) => b[el] = Universal.Union(attrs);
 
         Add("Badge", "id", "label");
-        Add("Button", "id", "label");
+        Add("Button", "id", "label", "split");
         Add("Callout", "body", "dismissable", "heading", "icon", "id");
         Add("Card", "heading", "id");
         Add("Case", "match");
@@ -72,6 +72,7 @@ internal static partial class Vocabulary
         Add("Marker", "label", "lat", "lng");
         Add("Math", "display", "id", "source");
         Add("Media", "autoplay", "controls", "id", "kind", "label", "loop", "poster", "src", "transcript");
+        Add("MenuItem", "disabled", "icon", "label", "navigate", "notify-channel", "tone");
         Add("Metric", "format-currency", "format-date-time", "format-number", "format-percent", "id", "label", "trend", "trend-polarity", "value");
         Add("Modal", "anchor", "dismissable", "heading", "id", "modality", "open");
         Add("Mount", "capabilities", "id", "message-shape", "scope-id", "two-way");

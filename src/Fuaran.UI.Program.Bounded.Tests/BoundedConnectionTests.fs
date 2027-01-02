@@ -56,7 +56,7 @@ let private mkTreeNode (onClick: Action<obj>) : Node<obj> =
                 [ Fuaran.button
                       "set"
                       { Defaults.button<obj> with
-                          OnClick = onClick }
+                          OnClick = Some(onClick) }
                   boundMarkdown "count" "msg" "init" ] }
 
 let private mkTree (onClick: Action<obj>) : WireTree = WireTree.ofDecoded (mkTreeNode onClick)

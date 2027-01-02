@@ -110,6 +110,7 @@
     <Compile Include="RenderTiming.fs" />
     <Compile Include="VisAdapter.fs" />
     <Compile Include="LocalBindings.fs" />
+    <Compile Include="ButtonMenuControl.fs" />
     <Compile Include="ComboboxControl.fs" />
     <Compile Include="RatingControl.fs" />
     <Compile Include="TokensControl.fs" />

@@ -55,7 +55,7 @@ let private treeCalling (target: string) : Node<obj> =
                       "call"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "call"
-                          OnClick = Action.Call(target, None, None) } ] }
+                          OnClick = Some(Action.Call(target, None, None)) } ] }
 
 /// An op that names the node it addresses.
 let private absolute = TreeOp.RemoveNode(NodeId "orders-empty")
@@ -118,7 +118,7 @@ let demandViewTree: Node<obj> =
             id
             { Defaults.button<obj> with
                 Label = TextSource.Literal id
-                OnClick = action }
+                OnClick = Some(action) }
 
     Fuaran.dashboard
         "root"

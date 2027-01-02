@@ -201,6 +201,28 @@ Module GapClosureSlots
         h.Check("3340 control: flat VB DataGrid omits parentKeyField and expandedStateKey",
                 Not plainJson.Contains("parentKeyField") AndAlso Not plainJson.Contains("expandedStateKey"), plainJson)
 
+        ' ── Phase 3341 — compact secondary action menu and split-button (D118) ───
+        Dim vbSingleBtn = FuaranXml.Encode(<Button id="b1" label="Save"/>)
+        Dim vbPureMenu = FuaranXml.Encode(
+            <Button id="b2" label="More actions">
+                <MenuItem label="Duplicate" icon="copy"/>
+                <MenuItem label="Delete" tone="Critical" disabled="true"/>
+            </Button>)
+        Dim vbSplitBtn = FuaranXml.Encode(
+            <Button id="b3" label="Run" split="true">
+                <MenuItem label="Schedule" icon="clock"/>
+            </Button>)
+        h.Check("3341 control: single-action VB <Button> omits menu",
+                Not vbSingleBtn.Contains("""menu""") AndAlso vbSingleBtn.Contains("""onClick"""), vbSingleBtn)
+        h.Check("3341: VB <Button> with <MenuItem> omits onClick and reaches the wire",
+                Not vbPureMenu.Contains("""onClick""") AndAlso
+                vbPureMenu.Contains("""menu"":[") AndAlso
+                vbPureMenu.Contains("""icon"":""copy""") AndAlso
+                vbPureMenu.Contains("""tone"":""Critical""") AndAlso
+                vbPureMenu.Contains("""disabled"":true"), vbPureMenu)
+        h.Check("3341: VB <Button split='true'> encodes both onClick and menu",
+                vbSplitBtn.Contains("""onClick""") AndAlso vbSplitBtn.Contains("""menu"":["), vbSplitBtn)
+
     End Sub
 
 End Module

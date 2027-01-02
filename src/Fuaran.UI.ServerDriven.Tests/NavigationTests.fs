@@ -37,7 +37,7 @@ let private navButton id route =
     Fuaran.button
         id
         { Defaults.button<Msg> with
-            OnClick = Action.Navigate(TextSource.Literal route, NavigateTarget.Self) }
+            OnClick = Some(Action.Navigate(TextSource.Literal route, NavigateTarget.Self)) }
 
 let private homeTree: Node<Msg> =
     Fuaran.dashboard
@@ -50,7 +50,7 @@ let private homeTree: Node<Msg> =
                   Fuaran.button
                       "bump"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Bump } ] }
+                          OnClick = Some(Action.Dispatch Bump) } ] }
 
 let private aboutTree: Node<Msg> =
     Fuaran.dashboard

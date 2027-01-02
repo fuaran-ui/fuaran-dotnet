@@ -4908,6 +4908,80 @@ let private decodeKeyBindingsAs<'Msg>
 let private decodeKeyBindings (path: string) (j: Json) : Result<KeyBinding<obj> list, DecodeError> =
     decodeKeyBindingsAs (fun _ -> Ok(box closureSentinel)) path j
 
+let private decodeButtonMenuItemAs<'Msg>
+    (message: string -> Result<'Msg, DecodeError>)
+    (path: string)
+    (j: Json)
+    : Result<ButtonMenuItem<'Msg>, DecodeError> =
+    match requireObject path j with
+    | Error e -> Error e
+    | Ok fields ->
+        let actionR =
+            requireField path fields "action" "menu item Action"
+            |> Result.bind (decodeActionAs message (path + ".action"))
+
+        let labelR =
+            requireField path fields "label" "menu item TextSource label"
+            |> Result.bind (decodeTextSource (path + ".label"))
+            |> Result.bind (fun ts ->
+                match ts with
+                | TextSource.Literal s when String.IsNullOrWhiteSpace s ->
+                    wrongType (path + ".label") "a non-empty menu item label"
+                | _ -> Ok ts)
+
+        let iconR =
+            match tryField fields "icon" with
+            | None -> Ok None
+            | Some v ->
+                requireString (path + ".icon") v
+                |> Result.bind (fun s ->
+                    if String.IsNullOrWhiteSpace s then
+                        wrongType (path + ".icon") "a non-empty icon name"
+                    else
+                        Ok(Some s))
+
+        let disabledR =
+            fieldOrDefault fields "disabled" false (requireBool (path + ".disabled"))
+
+        let toneR =
+            fieldOrDefault fields "tone" ToneVariant.Default (decodeTone (path + ".tone"))
+
+        match actionR, labelR, iconR, disabledR, toneR with
+        | Ok action, Ok label, Ok icon, Ok disabled, Ok tone ->
+            Ok
+                { Action = action
+                  Disabled = disabled
+                  Icon = icon
+                  Label = label
+                  Tone = tone }
+        | Error e, _, _, _, _
+        | _, Error e, _, _, _
+        | _, _, Error e, _, _
+        | _, _, _, Error e, _
+        | _, _, _, _, Error e -> Error e
+
+let private decodeButtonMenuItemsAs<'Msg>
+    (message: string -> Result<'Msg, DecodeError>)
+    (path: string)
+    (j: Json)
+    : Result<ButtonMenuItem<'Msg> list, DecodeError> =
+    requireArray path j
+    |> Result.bind (fun items ->
+        if items.Length > Fuaran.UI.WireLimits.MaxButtonMenuItems then
+            err
+                DecodeErrorCode.LIMIT_EXCEEDED
+                path
+                (sprintf
+                    "button menu length %d exceeds the maximum of %d (WIRE_FORMAT 21.13)"
+                    items.Length
+                    Fuaran.UI.WireLimits.MaxButtonMenuItems)
+                (Some(sprintf "at most %d menu items on one Button" Fuaran.UI.WireLimits.MaxButtonMenuItems))
+        else
+            traverseIndexed (fun i item -> decodeButtonMenuItemAs message (sprintf "%s[%d]" path i) item) items)
+
+let private decodeButtonMenuItems (path: string) (j: Json) : Result<ButtonMenuItem<obj> list, DecodeError> =
+    decodeButtonMenuItemsAs (fun _ -> Ok(box closureSentinel)) path j
+
 #warnon "44"
 
 // ─── Spec decoders ───────────────────────────────────────────────────────
@@ -8280,9 +8354,28 @@ let private decodeButtonSpec (path: string) (j: Json) : Result<ButtonSpec<obj>, 
             requireField path fields "label" "button TextSource label"
             |> Result.bind (decodeTextSource (path + ".label"))
 
+        let onClickOpt = tryField fields "onClick"
+        let menuOpt = tryField fields "menu"
+
         let onClickR =
-            requireField path fields "onClick" "click Action"
-            |> Result.bind (decodeAction (path + ".onClick"))
+            match onClickOpt, menuOpt with
+            | None, None ->
+                requireField path fields "onClick" "click Action"
+                |> Result.bind (decodeAction (path + ".onClick"))
+                |> Result.map Some
+            | Some v, _ -> decodeAction (path + ".onClick") v |> Result.map Some
+            | None, Some _ -> Ok None
+
+        let menuR =
+            match menuOpt with
+            | None -> Ok []
+            | Some v ->
+                decodeButtonMenuItems (path + ".menu") v
+                |> Result.bind (fun items ->
+                    if onClickOpt.IsNone && List.isEmpty items then
+                        wrongType (path + ".menu") "a non-empty ButtonMenuItem list when 'onClick' is omitted"
+                    else
+                        Ok items)
 
         let variantR =
             match tryField fields "variant" with
@@ -8303,8 +8396,8 @@ let private decodeButtonSpec (path: string) (j: Json) : Result<ButtonSpec<obj>, 
         // (WIRE_FORMAT §31.2).
         let affordanceR = decodeOptionalAffordance AffordanceSlotRule.Forbidden path fields
 
-        match labelR, onClickR, variantR, iconR, disabledR, affordanceR with
-        | Ok label, Ok onClick, Ok(), Ok icon, Ok disabled, Ok affordance ->
+        match labelR, onClickR, menuR, variantR, iconR, disabledR, affordanceR with
+        | Ok label, Ok onClick, Ok menu, Ok(), Ok icon, Ok disabled, Ok affordance ->
             // Tooltip is currently not emitted by the encoder; decode to
             // None. See `docs/migrations/12-E-0-json-decoder.md` "Encoder
             // gaps" for the tracked follow-up.
@@ -8314,13 +8407,15 @@ let private decodeButtonSpec (path: string) (j: Json) : Result<ButtonSpec<obj>, 
                   Icon = icon
                   Tooltip = None
                   Disabled = disabled
-                  Affordance = affordance }
-        | Error e, _, _, _, _, _
-        | _, Error e, _, _, _, _
-        | _, _, Error e, _, _, _
-        | _, _, _, Error e, _, _
-        | _, _, _, _, Error e, _
-        | _, _, _, _, _, Error e -> Error e
+                  Affordance = affordance
+                  Menu = menu }
+        | Error e, _, _, _, _, _, _
+        | _, Error e, _, _, _, _, _
+        | _, _, Error e, _, _, _, _
+        | _, _, _, Error e, _, _, _
+        | _, _, _, _, Error e, _, _
+        | _, _, _, _, _, Error e, _
+        | _, _, _, _, _, _, Error e -> Error e
 
 /// Phase 2571 — `Select.groups` (WIRE_FORMAT §3.6.30): an ordered list of
 /// `{label, values}`, omit-at-default (absent and `[]` are one fact). Two
@@ -13185,6 +13280,9 @@ module Coerce =
 
     let internal tryKeyBindingList<'Msg> (v: obj) : Result<KeyBinding<'Msg> list, DecodeError> =
         viaJson (decodeKeyBindingsAs messageOnTree) v
+
+    let internal tryButtonMenuItemList<'Msg> (v: obj) : Result<ButtonMenuItem<'Msg> list, DecodeError> =
+        viaJson (decodeButtonMenuItemsAs messageOnTree) v
 
     let internal tryStaticRowsOption<'Msg> (v: obj) : Result<StaticRows<'Msg> option, DecodeError> =
         viaJsonOpt (decodeStaticRowsAs messageOnTree) v

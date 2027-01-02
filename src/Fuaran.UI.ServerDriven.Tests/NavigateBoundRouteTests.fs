@@ -47,7 +47,7 @@ let private viewOf (action: Action<Msg>) (_: int) : Node<Msg> =
                 [ Fuaran.button
                       "nav"
                       { Defaults.button<Msg> with
-                          OnClick = action } ] }
+                          OnClick = Some(action) } ] }
 
 /// A `DriverServices` whose `ResolveText` reads the supplied State map — the
 /// same wiring a real host performs from its render context.

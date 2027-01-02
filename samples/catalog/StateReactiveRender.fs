@@ -82,12 +82,12 @@ let private togglePane: Node<Msg> =
                       "set-cash"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Cash terms"
-                          OnClick = Action.setState termsKey (JStr "cash") }
+                          OnClick = Some(Action.setState termsKey (JStr "cash")) }
                   Fuaran.primaryButton
                       "set-real"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Real terms"
-                          OnClick = Action.setState termsKey (JStr "real") } ] }
+                          OnClick = Some(Action.setState termsKey (JStr "real")) } ] }
 
 let view (_model: Model) (dispatch: Msg -> unit) : ReactElement =
     // Toggle context: a real BrowserRuntime so SetState writes the store.

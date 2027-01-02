@@ -1502,6 +1502,9 @@ and ToggleSpec<'Msg> = Generated.ToggleSpec<'Msg>
 /// was; new authoring should use `Node.withTooltip`.
 and ButtonSpec<'Msg> = Generated.ButtonSpec<'Msg>
 
+/// Phase 3341 (D118) — one secondary action item in `ButtonSpec.Menu` (generated).
+and ButtonMenuItem<'Msg> = Generated.ButtonMenuItem<'Msg>
+
 /// §4c idiom — filtered pickers. Authors filter inside the binding accessor,
 /// not via a `Filter` field on the spec. The component is shape-stable across
 /// "tier ≥ 1" / "recently active" / "owned by me" use cases.

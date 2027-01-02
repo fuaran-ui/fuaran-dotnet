@@ -42,7 +42,7 @@ let private viewOf (action: Action<Msg>) (_: int) : Node<Msg> =
                 [ Fuaran.button
                       "ask"
                       { Defaults.button<Msg> with
-                          OnClick = action } ] }
+                          OnClick = Some(action) } ] }
 
 /// A permissive host except for the actions `deny` answers true for. The gate
 /// is expressed over the ACTION rather than a descriptor because that is the

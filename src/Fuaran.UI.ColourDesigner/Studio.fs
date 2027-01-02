@@ -1659,12 +1659,12 @@ module Studio =
                                         (idPrefix + "studio-chart-optimise-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Apply 8! Optimal Order"
-                                            OnClick = Action.dispatch StudioMsg.OptimiseChartOrder }
+                                            OnClick = Some(Action.dispatch StudioMsg.OptimiseChartOrder) }
                                     Fuaran.secondaryButton
                                         (idPrefix + "studio-chart-reset-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Reset Grammar Order"
-                                            OnClick = Action.dispatch StudioMsg.ResetChartOrder } ] }
+                                            OnClick = Some(Action.dispatch StudioMsg.ResetChartOrder) } ] }
                       Fuaran.box
                           (idPrefix + "studio-chart-metrics")
                           { Defaults.box with
@@ -1765,17 +1765,17 @@ module Studio =
                                         (idPrefix + "studio-specimen-primary-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Primary action"
-                                            OnClick = Action.dispatch StudioMsg.NoOp }
+                                            OnClick = Some(Action.dispatch StudioMsg.NoOp) }
                                     Fuaran.secondaryButton
                                         (idPrefix + "studio-specimen-secondary-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Secondary action"
-                                            OnClick = Action.dispatch StudioMsg.NoOp }
+                                            OnClick = Some(Action.dispatch StudioMsg.NoOp) }
                                     Fuaran.destructiveButton
                                         (idPrefix + "studio-specimen-critical-btn")
                                         { Defaults.button with
                                             Label = TextSource.Literal "Destructive action"
-                                            OnClick = Action.dispatch StudioMsg.NoOp } ] }
+                                            OnClick = Some(Action.dispatch StudioMsg.NoOp) } ] }
                       Fuaran.box
                           (idPrefix + "studio-specimen-kpis")
                           { Defaults.box with

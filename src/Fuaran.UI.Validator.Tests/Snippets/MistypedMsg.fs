@@ -18,4 +18,4 @@ let build () : Node<Msg> =
                       "btn"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Go"
-                          OnClick = Action.dispatch LoadDate } ] }
+                          OnClick = Some(Action.dispatch LoadDate) } ] }

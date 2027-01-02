@@ -164,7 +164,11 @@ let lint<'Msg> (root: Node<'Msg>) : LintFinding list =
                 (BindingWalk.isWriteBackTarget s.Open)
                 "$state (open)"
         // -- Input --
-        | NodeKind.Button b -> findings.AddRange(callFindings nodeId b.OnClick)
+        | NodeKind.Button b ->
+            b.OnClick |> Option.iter (fun a -> findings.AddRange(callFindings nodeId a))
+
+            for item in b.Menu do
+                findings.AddRange(callFindings nodeId item.Action)
         | NodeKind.Toggle t ->
             handler
                 nodeId

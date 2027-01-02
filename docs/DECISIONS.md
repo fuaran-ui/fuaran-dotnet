@@ -10,6 +10,33 @@ consequence.
 
 ---
 
+## 2027-01-02 — D118: `ButtonSpec` gains optional bounded `menu: ButtonMenuItem list` and optional `onClick` for split primary-plus-chevron buttons and compact secondary action menus
+
+**Decided (Phase 3341).** `ButtonSpec` is extended at the `VOCABULARY.md` §2.1 spec-field tier with an optional omit-when-empty bounded action list `menu` (`ButtonMenuItem`: `action`, `disabled`, `icon`, `label`, `tone`) while relaxing `onClick` to optional whenever `menu` is non-empty, adding zero top-level `NodeKind` discriminators and keeping every existing single-action `Button` document 100% byte-identical on the wire and in rendered HTML:
+
+1. **`ButtonMenuItem` shape, `ButtonSpec` modes, `WIRE_FORMAT` §21.1 list bound (`MaxButtonMenuItems = 32`), and two-layer rejection (`FUARAN227`).**
+   - `ButtonMenuItem<'Msg>` carries five fields in canonical Ordinal wire key order: required `action: Action<'Msg>`, omit-at-`false` `disabled: bool`, optional non-whitespace `icon: string option`, required non-whitespace `label: TextSource`, and omit-at-`ToneVariant.Default` `tone: ToneVariant`.
+   - `ButtonSpec<'Msg>` carries optional `onClick: Action<'Msg> option` and omit-at-`[]` `menu: ButtonMenuItem<'Msg> list`:
+     - **Single-action button** (`onClick = Some action`, `menu = []`): identical on the wire (`menu` omitted) and in DOM markup to pre-3341 `Button`.
+     - **Split button** (`onClick = Some primaryAction`, `menu` non-empty): renders an inline `role="group"` container pairing the primary `<button>` with a dedicated chevron menu trigger (`aria-label="More actions for <label>"`, or `"More actions"` when `<label>` resolves blank).
+     - **Pure action-menu button** (`onClick = None`, `menu` non-empty): renders a single trigger control (`<label>` plus chevron) whose activation opens the secondary action menu without dispatching a primary action.
+   - `WIRE_FORMAT.md` §21.1 / §21.13 sets **`max button menu items` = `32`** (`WireLimits.MaxButtonMenuItems = 32`). Every conformant wire decoder refuses a `menu` array exceeding `32` items with `LIMIT_EXCEEDED` at `$.kind.menu` (and `LimitExceeded` on `UpdateProp`).
+   - A `Button` supplying neither `onClick` nor a non-empty `menu` is refused across all five wire decoders (`MISSING_FIELD` at `$.kind` when both `onClick` and `menu` are absent; `WRONG_TYPE` at `$.kind.menu` when `onClick` is absent and `"menu": []` is supplied), in Draft 2020-12 `schema.json` (`anyOf` + `maxItems: 32`), in `UpdatePropReach` (refusing an `UpdateProp` on `Button.OnClick` or `Button.Menu` that would leave both empty), and at pre-emit validation via **`FUARAN227`** (`ButtonMenuInvalid`). Statically empty/whitespace literal item `label` (`WRONG_TYPE` at `$.kind.menu[i].label`) and empty/whitespace item `icon` (`WRONG_TYPE` at `$.kind.menu[i].icon`) are likewise refused at both decode/schema and pre-emit validation (`FUARAN227`).
+
+2. **Default-deny `CanDispatch` routing, disabled item enforcement, and tree walks.**
+   - Every `ButtonMenuItem.action` and `ButtonMenuItem.label` participates in `Action.map` / `Node.map`, `BindingWalk`, `AffordanceInertness`, `DeadOnDecode`, `Operability`, `AiTools`, `Fuaran.UI.Program` (`UiWitness` and Rust `bounded`), `AdaptiveCard` / `Resume`, and `Fuaran.UI.ServerDriven`.
+   - Every menu item activation routes exclusively through the host's default-deny `CanDispatch` gate. When either the enclosing `ButtonSpec.disabled` binding resolves `true` OR an individual `ButtonMenuItem.disabled` is `true`, that item emits native `disabled` and `aria-disabled="true"`, suppresses client execution, and is refused with `NodeUnavailable` in `ServerDriven` (`Validation.disabledDetail`).
+
+3. **WAI-ARIA client menu interaction and deterministic `<details>` SSR disclosure floor.**
+   - On `.NET`/Fable (`ButtonMenuControl.fs`) and TypeScript (`@fuaran-ui/renderer`), the menu trigger `<button>` carries `aria-haspopup="menu"`, `aria-expanded`, and `aria-controls`, opening `<div class="fuaran-button-menu-list" role="menu">` (mounted with `hidden` while closed) containing `<button type="button" role="menuitem" data-menu-index="<i>">` items with roving `tabindex` (`ArrowDown`, `ArrowUp`, `Home`, `End` skipping disabled items where enabled items exist), `Enter`/`Space` activation, `Escape` close returning focus to the trigger button, and outside-pointer dismiss.
+   - Across all five SSR renderers (`.NET`, TypeScript, Python, Go, Rust), non-empty `menu` renders a deterministic zero-JS `<details class="fuaran-button-menu">` disclosure with `<summary>` trigger and the identical `fuaran-*` class vocabulary and zero inline `style` attributes (`CspMode.Strict`-clean).
+
+**Rejected.** Minting separate `NodeKind.SplitButton` or `NodeKind.MenuButton` top-level kinds was rejected under `VOCABULARY.md` §2.1 because both are secondary-action refinements of `Button` and would permanently tax kind disambiguation against `Button`, `Select`, and `Disclosure`. Requiring authors to hand-wire four-node `Button` + boolean `State` key + `Modal(Popover)` trees for compact overflow or split actions was rejected because it inflates tree size, leaks transient popup open/close state into durable application state, and forfeits built-in WAI-ARIA `menu`/`menuitem` keyboard roving and zero-JS `<details>` SSR disclosure.
+
+**Consequence.** Wire and authoring extension across `wire-format-fixtures`, `fuaran-dotnet` (riding the open `0.127.0` breaking draft slot because `ButtonSpec.OnClick` widens from `Action<'Msg>` to `Action<'Msg> option`, while `Defaults.button`, `Fuaran.button`, C# `Fuaran.Button`, and VB `<Button>` remain source-compatible), `fuaran-ts`, `fuaran-py`, `fuaran-go`, and `fuaran-rs`; pre-existing single-action `Button` fixtures and rendered HTML remain 100% byte-identical.
+
+---
+
 ## 2027-01-02 — D117: `DataGridSpec` gains optional `parentKeyField` and `expandedStateKey` for WAI-ARIA `role="treegrid"` multi-column hierarchies with deterministic cycle breaking and a static-expanded SSR floor
 
 **Decided (Phase 3340).** `DataGridSpec` gains two optional wire-survivable string fields at the `VOCABULARY.md` §2.1 spec-field tier — `parentKeyField` and `expandedStateKey` — both omitted on the wire when `None`, leaving the 45-kind top-level `NodeKind` choice set unchanged and every flat `DataGrid` document 100% byte-identical on the wire and in rendered HTML:

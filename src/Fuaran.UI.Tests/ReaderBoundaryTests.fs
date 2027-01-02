@@ -105,7 +105,7 @@ let private mapTests =
                       "copy"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Copy"
-                          OnClick = Action.SetState("target", None, Some(Binding.State("source", None))) }
+                          OnClick = Some(Action.SetState("target", None, Some(Binding.State("source", None)))) }
 
               let hidden =
                   { metric "maybe" (Binding.Static(Some 1.0)) with

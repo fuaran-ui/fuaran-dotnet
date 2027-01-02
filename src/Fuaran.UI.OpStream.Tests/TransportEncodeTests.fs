@@ -41,7 +41,7 @@ let private actionButton (id: string) (action: Action<Msg>) : Node<Msg> =
         id
         { Defaults.button<Msg> with
             Label = TextSource.Literal "Go"
-            OnClick = action }
+            OnClick = Some(action) }
 
 [<Tests>]
 let tests =

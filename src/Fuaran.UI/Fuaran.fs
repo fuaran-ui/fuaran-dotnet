@@ -1818,6 +1818,43 @@ module Table =
                             StaticRows = Some { sr with Citations = citations } } }
         | other -> invalidArg (nameof node) $"Table.withCitation needs a static table, not {Kind.name other}"
 
+/// Phase 3341 (D118) — smart constructors and modifiers for `ButtonMenuItem<'Msg>`
+/// and `ButtonSpec.Menu`.
+[<RequireQualifiedAccess>]
+module ButtonMenuItem =
+    /// Create a menu item with a literal label and an `Action` routed through `CanDispatch`.
+    let create (label: string) (action: Action<'Msg>) : ButtonMenuItem<'Msg> =
+        { Defaults.buttonMenuItem<'Msg> with
+            Label = TextSource.Literal label
+            Action = action }
+
+    /// Create a menu item with a `TextSource` label and an `Action` routed through `CanDispatch`.
+    let createText (label: TextSource) (action: Action<'Msg>) : ButtonMenuItem<'Msg> =
+        { Defaults.buttonMenuItem<'Msg> with
+            Label = label
+            Action = action }
+
+    /// Attach a leading icon identifier to this menu item.
+    let withIcon (icon: string) (item: ButtonMenuItem<'Msg>) : ButtonMenuItem<'Msg> = { item with Icon = Some icon }
+
+    /// Set whether this individual menu item is disabled (`disabled` + `aria-disabled="true"`).
+    let withDisabled (disabled: bool) (item: ButtonMenuItem<'Msg>) : ButtonMenuItem<'Msg> =
+        { item with Disabled = disabled }
+
+    /// Set the semantic `ToneVariant` of this menu item (e.g. `ToneVariant.Critical`).
+    let withTone (tone: ToneVariant) (item: ButtonMenuItem<'Msg>) : ButtonMenuItem<'Msg> = { item with Tone = tone }
+
+/// Phase 3341 (D118) — composable modifiers for `NodeKind.Button`.
+[<RequireQualifiedAccess>]
+module Button =
+    /// Attach a bounded secondary action `menu` to a `Button` node (`OnClick` preserved for split-button mode).
+    let withMenu (items: ButtonMenuItem<'Msg> list) (node: Node<'Msg>) : Node<'Msg> =
+        match node.Kind with
+        | NodeKind.Button spec ->
+            { node with
+                Kind = NodeKind.Button { spec with Menu = items } }
+        | _ -> node
+
 module Fuaran =
     let private buildNode (id: string) (kind: NodeKind<'Msg>) (accessibility: Accessibility option) : Node<'Msg> =
         // `State = None` / `Style = None` since the swap — the canonical
@@ -2446,6 +2483,31 @@ module Fuaran =
 
     let button (id: string) (spec: ButtonSpec<'Msg>) : Node<'Msg> =
         buildNode id (NodeKind.Button(spec)) Defaults.Accessibility.button
+
+    /// Phase 3341 (D118) — pure secondary action-menu button (`OnClick = None`,
+    /// `Menu = items`). Renders a single menu-trigger button opening `items`.
+    let menuButton (id: string) (label: string) (items: ButtonMenuItem<'Msg> list) : Node<'Msg> =
+        button
+            id
+            { Defaults.button<'Msg> with
+                Label = TextSource.Literal label
+                OnClick = Option.None
+                Menu = items }
+
+    /// Phase 3341 (D118) — split primary-plus-chevron button (`OnClick = Some onClick`,
+    /// `Menu = items`). Renders the primary action button paired with a chevron trigger.
+    let splitButton
+        (id: string)
+        (label: string)
+        (onClick: Action<'Msg>)
+        (items: ButtonMenuItem<'Msg> list)
+        : Node<'Msg> =
+        button
+            id
+            { Defaults.button<'Msg> with
+                Label = TextSource.Literal label
+                OnClick = Some onClick
+                Menu = items }
 
     /// Phase 2538 (D104) — standalone boolean toggle outside a `Form` or
     /// `Filters`. Defaults to `ToggleAppearance.Switch` (`role="switch"`).

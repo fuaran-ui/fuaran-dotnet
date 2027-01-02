@@ -48,7 +48,7 @@ let private dispatchingButton: Node<obj> =
         NodeKind.Button
             { Defaults.button with
                 Label = TextSource.Literal "Go"
-                OnClick = Action.Dispatch(box "seam-payload") }
+                OnClick = Some(Action.Dispatch(box "seam-payload")) }
       State = None
       Style = None
       Accessibility = None

@@ -322,14 +322,16 @@ internal static class ActionOracle
     internal static string ButtonNotify()
     {
         // Ctor arg order = Generated.fs ButtonSpec declaration order
-        // (Label, OnClick, Icon, Tooltip, Disabled, Affordance).
+        // (Label, OnClick, Icon, Tooltip, Disabled, Affordance, Menu).
         var spec = new FsGen.ButtonSpec<object>(
             Lit("Save"),
-            Notify("audit.saved", ("id", global::Fuaran.Core.JVal.NewJInt(42)), ("draft", global::Fuaran.Core.JVal.NewJBool(false))),
+            FSharpOption<FsAction>.Some(
+                Notify("audit.saved", ("id", global::Fuaran.Core.JVal.NewJInt(42)), ("draft", global::Fuaran.Core.JVal.NewJBool(false)))),
             FSharpOption<string>.None,
             FSharpOption<FsGen.TextSource>.None,
             FSharpOption<FsGen.Binding<bool>>.None,
-            FSharpOption<FsGen.Affordance>.None);
+            FSharpOption<FsGen.Affordance>.None,
+            Microsoft.FSharp.Collections.FSharpList<FsGen.ButtonMenuItem<object>>.Empty);
 
         return FsCanon.encodeNode(global::Fuaran.UI.Fuaran.primaryButton<object>("save", spec));
     }

@@ -274,6 +274,31 @@ internal static class GapClosureSlots
         h.Check("3340 control: flat grid omits parentKeyField and expandedStateKey",
             !plain.Contains("parentKeyField") && !plain.Contains("expandedStateKey"),
             plain);
+
+        // ── Phase 3341 — compact secondary action menu and split-button (D118) ──
+        var singleBtn = Fuaran.Button(new ButtonOptions { Id = "b1", Label = "Save", OnClick = FuaranAction.Print }).Encode();
+        var pureMenuBtn = Fuaran.MenuButton("b2", "More actions",
+        [
+            new ButtonMenuItemOptions { Label = "Duplicate", Action = FuaranAction.Print, Icon = "copy" },
+            new ButtonMenuItemOptions { Label = "Delete", Action = FuaranAction.Print, Tone = Tone.Critical, Disabled = true },
+        ]).Encode();
+        var splitBtn = Fuaran.SplitButton("b3", "Run", FuaranAction.Print,
+        [
+            new ButtonMenuItemOptions { Label = "Schedule", Action = FuaranAction.Print, Icon = "clock" },
+        ]).Encode();
+        h.Check("3341 control: single-action C# Button omits menu",
+            !singleBtn.Contains("\"menu\"") && singleBtn.Contains("\"onClick\""),
+            singleBtn);
+        h.Check("3341: C# MenuButton omits onClick and encodes menu items",
+            !pureMenuBtn.Contains("\"onClick\"")
+            && pureMenuBtn.Contains("\"menu\":[")
+            && pureMenuBtn.Contains("\"icon\":\"copy\"")
+            && pureMenuBtn.Contains("\"tone\":\"Critical\"")
+            && pureMenuBtn.Contains("\"disabled\":true"),
+            pureMenuBtn);
+        h.Check("3341: C# SplitButton encodes both onClick and menu",
+            splitBtn.Contains("\"onClick\"") && splitBtn.Contains("\"menu\":["),
+            splitBtn);
     }
 
     /// <summary>A minimal row type for the grid checks — the veneer's REQUIRED

@@ -110,7 +110,7 @@ let tests =
                       "b"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "Copy"
-                          OnClick = Action.WriteToClipboard(TextSource.Literal "hello") }
+                          OnClick = Some(Action.WriteToClipboard(TextSource.Literal "hello")) }
 
               let json = Generated.encodeNode node
 
@@ -130,7 +130,7 @@ let tests =
                   match node.Kind with
                   | NodeKind.Button spec ->
                       match spec.OnClick with
-                      | Action.WriteToClipboard text ->
+                      | Some(Action.WriteToClipboard text) ->
                           Expect.equal
                               (literalOf text)
                               (Some "hello")

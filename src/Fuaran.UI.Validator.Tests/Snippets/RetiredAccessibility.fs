@@ -16,7 +16,7 @@ let build () : Node<Msg> =
                 [ Fuaran.button
                       "unnamed"
                       { Defaults.button<Msg> with
-                          OnClick = Action.dispatch Go }
+                          OnClick = Some(Action.dispatch Go) }
                   |> Node.withAccessibility None
                   Fuaran.callout "alert" Defaults.callout
                   |> Node.withTone ToneVariant.Critical

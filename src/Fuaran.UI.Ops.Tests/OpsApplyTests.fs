@@ -116,7 +116,7 @@ let private typedButton: Node<Msg> =
         "save"
         { Defaults.button with
             Label = TextSource.Literal "Save"
-            OnClick = Action.dispatch DismissBanner }
+            OnClick = Some(Action.dispatch DismissBanner) }
 
 let private typedForm: Node<Msg> =
     Fuaran.form
@@ -1100,7 +1100,7 @@ let tests =
               match (applyOk op typedButton).Kind with
               | NodeKind.Button spec ->
                   match spec.OnClick with
-                  | Action.Navigate(TextSource.Literal "/docs", _) -> ()
+                  | Some(Action.Navigate(TextSource.Literal "/docs", _)) -> ()
                   | other -> failtestf "OnClick is %A" other
               | other -> failtestf "Expected Button, got %A" other
           }
@@ -1126,11 +1126,15 @@ let tests =
           test "on a typed tree, an in-process action is written as it is" {
               let typed = Action.dispatch (SelectRow 3)
 
-              let op = TreeOp.UpdateProp(NodeId "save", "OnClick", PropValue.Native(nn typed))
+              let op =
+                  TreeOp.UpdateProp(NodeId "save", "OnClick", PropValue.Native(nn (Some typed)))
 
               match (applyOk op typedButton).Kind with
               | NodeKind.Button spec ->
-                  Expect.isTrue (obj.ReferenceEquals(spec.OnClick, typed)) "the typed value itself is written"
+                  match spec.OnClick with
+                  | Some actual ->
+                      Expect.isTrue (obj.ReferenceEquals(actual, typed)) "the typed value itself is written"
+                  | None -> failtest "Expected Some action on Button.OnClick"
               | other -> failtestf "Expected Button, got %A" other
           }
 

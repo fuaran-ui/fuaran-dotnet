@@ -35,7 +35,7 @@ let private buttonWith (id: string) (onClick: Action<int>) : Node<int> =
     Fuaran.button
         id
         { Defaults.button with
-            OnClick = onClick }
+            OnClick = Some(onClick) }
 
 [<Tests>]
 let nodeMapTests =
@@ -47,7 +47,7 @@ let nodeMapTests =
               match mapped.Kind with
               | NodeKind.Button(spec) ->
                   match spec.OnClick with
-                  | Action.Dispatch s -> Expect.equal s "42" "Dispatch payload is f-applied"
+                  | Some(Action.Dispatch s) -> Expect.equal s "42" "Dispatch payload is f-applied"
                   | other -> failtestf "expected Dispatch, got %A" other
               | other -> failtestf "expected a Button, got %A" other
           }
@@ -59,7 +59,7 @@ let nodeMapTests =
               match mapped.Kind with
               | NodeKind.Button(spec) ->
                   match spec.OnClick with
-                  | Action.Chain [ Action.Dispatch a; Action.Dispatch b ] ->
+                  | Some(Action.Chain [ Action.Dispatch a; Action.Dispatch b ]) ->
                       Expect.equal (a, b) ("1", "2") "each Chain member is remapped"
                   | other -> failtestf "expected a 2-element Chain of Dispatch, got %A" other
               | other -> failtestf "expected a Button, got %A" other
@@ -73,7 +73,7 @@ let nodeMapTests =
               match mapped.Kind with
               | NodeKind.Button(spec) ->
                   match spec.OnClick with
-                  | Action.Call(ep, Some onResult, None) ->
+                  | Some(Action.Call(ep, Some onResult, None)) ->
                       Expect.equal ep "ep" "endpoint preserved"
                       Expect.equal (onResult (box 7)) "7" "onResult result is f-applied"
                   | other -> failtestf "expected Call, got %A" other
@@ -90,7 +90,7 @@ let nodeMapTests =
               match mapped.Kind with
               | NodeKind.Button(spec) ->
                   match spec.OnClick with
-                  | Action.ReadFileBody(fileRef, _, FileReadEncoding.Text, Some onRead') ->
+                  | Some(Action.ReadFileBody(fileRef, _, FileReadEncoding.Text, Some onRead')) ->
                       Expect.equal fileRef "f1" "file ref preserved"
                       Expect.equal (onRead' "abcd") "4" "onRead result is f-applied"
                   | other -> failtestf "expected ReadFileBody, got %A" other
@@ -104,7 +104,7 @@ let nodeMapTests =
               match mapped.Kind with
               | NodeKind.Button(spec) ->
                   match spec.OnClick with
-                  | Action.Navigate(TextSource.Literal route, _) ->
+                  | Some(Action.Navigate(TextSource.Literal route, _)) ->
                       Expect.equal route "/home" "Navigate route preserved"
                   | other -> failtestf "expected Navigate, got %A" other
               | other -> failtestf "expected a Button, got %A" other
@@ -136,7 +136,7 @@ let nodeMapTests =
                       match mappedChild.Kind with
                       | NodeKind.Button(b) ->
                           match b.OnClick with
-                          | Action.Dispatch s -> Expect.equal s "9" "child Dispatch remapped in place"
+                          | Some(Action.Dispatch s) -> Expect.equal s "9" "child Dispatch remapped in place"
                           | other -> failtestf "expected child Dispatch, got %A" other
                       | other -> failtestf "expected a child Button, got %A" other
                   | other -> failtestf "expected exactly one child, got %A" other
@@ -210,9 +210,30 @@ let nodeMapTests =
               match mapped.Kind with
               | NodeKind.Button(spec) ->
                   match spec.OnClick with
-                  | Action.Dispatch n -> Expect.equal n 42 "chained maps compose (41 -> 42 -> \"42\" -> 42)"
+                  | Some(Action.Dispatch n) -> Expect.equal n 42 "chained maps compose (41 -> 42 -> \"42\" -> 42)"
                   | other -> failtestf "expected Dispatch, got %A" other
               | other -> failtestf "expected a Button, got %A" other
+          }
+
+          test "ButtonSpec.Menu item actions are remapped (Phase 3341)" {
+              let btn =
+                  Fuaran.menuButton
+                      "mb"
+                      "Actions"
+                      [ ButtonMenuItem.create "First" (Action.Dispatch 10)
+                        ButtonMenuItem.create "Second" (Action.Dispatch 20) ]
+
+              let mapped = Node.mapMsg string btn
+
+              match mapped.Kind with
+              | NodeKind.Button spec ->
+                  Expect.isNone spec.OnClick "pure menu button keeps OnClick = None"
+
+                  match spec.Menu |> List.map (fun m -> m.Action) with
+                  | [ Action.Dispatch a; Action.Dispatch b ] ->
+                      Expect.equal (a, b) ("10", "20") "menu item actions remapped"
+                  | other -> failtestf "expected remapped menu actions, got %A" other
+              | other -> failtestf "expected Button, got %A" other
           } ]
 
 // ============================================================================
@@ -269,7 +290,7 @@ let generatedMapTests =
               match NodeMap.mapKind string (buttonWith "b" (Action.Dispatch 7)).Kind with
               | NodeKind.Button spec ->
                   match spec.OnClick with
-                  | Action.Dispatch s -> Expect.equal s "7" "Dispatch payload is f-applied"
+                  | Some(Action.Dispatch s) -> Expect.equal s "7" "Dispatch payload is f-applied"
                   | other -> failtestf "expected Dispatch, got %A" other
               | other -> failtestf "expected a Button, got %A" other
           }
@@ -286,7 +307,7 @@ let generatedMapTests =
                   match node |> Option.map (fun n -> n.Kind) with
                   | Some(NodeKind.Button spec) ->
                       match spec.OnClick with
-                      | Action.Dispatch s -> Some s
+                      | Some(Action.Dispatch s) -> Some s
                       | _ -> None
                   | _ -> None
 

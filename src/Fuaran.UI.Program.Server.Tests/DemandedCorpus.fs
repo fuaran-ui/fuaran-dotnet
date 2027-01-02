@@ -55,7 +55,7 @@ let private treeCalling (target: string) : Node<obj> =
                       "call"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "call"
-                          OnClick = Action.Call(target, None, None) } ] }
+                          OnClick = Some(Action.Call(target, None, None)) } ] }
 
 /// A handler that reaches every member of the server tier a harvest fills: two
 /// host functions, a notification channel, and an op sequence whose op names a

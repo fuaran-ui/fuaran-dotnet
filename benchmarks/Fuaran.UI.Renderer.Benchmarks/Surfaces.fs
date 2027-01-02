@@ -322,7 +322,7 @@ let private tableRow (words: string -> string -> Node<unit>) (i: int) : Node<uni
                       (id + "-bump")
                       { Defaults.button with
                           Label = TextSource.Literal "+"
-                          OnClick = Action.Print } ] }
+                          OnClick = Some(Action.Print) } ] }
 
 let private table200Of (name: string) (words: string -> string -> Node<unit>) : Surface =
     let key = "table-tick"

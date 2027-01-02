@@ -229,3 +229,10 @@ let MaxSkeletonRows = 10000
 /// (WIRE_FORMAT.md §21.10).
 [<Literal>]
 let MaxMarkdownDepth = 32
+
+/// Maximum number of `ButtonMenuItem` elements in ONE `Button` node's `menu`
+/// slot (Phase 3341, D118; WIRE_FORMAT.md §21.1 / §21.13). Exceeding it on wire
+/// decode or `UpdateProp` is refused with `LIMIT_EXCEEDED` / `LimitExceeded`,
+/// and pre-emit validation reports `FUARAN227`.
+[<Literal>]
+let MaxButtonMenuItems = 32

@@ -117,7 +117,7 @@ let private view (m: Model) : Node<Msg> =
                   Fuaran.button
                       "apply"
                       { Defaults.button<Msg> with
-                          OnClick = Action.CommitLocal "name" }
+                          OnClick = Some(Action.CommitLocal "name") }
                   Fuaran.markdown "status" (sprintf "%s/%g/%b" m.Name m.Age m.Greeted) ] }
 
 let private stubRender (n: Node<Msg>) : string =

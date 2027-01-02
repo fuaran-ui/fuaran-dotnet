@@ -76,13 +76,13 @@ let private tree (_model: Model) : Node<Msg> =
                                     "btn-decrement"
                                     { Defaults.button with
                                         Label = TextSource.Literal "− Decrement"
-                                        OnClick = Action.dispatch Decrement }
+                                        OnClick = Some(Action.dispatch Decrement) }
 
                                 Fuaran.primaryButton
                                     "btn-increment"
                                     { Defaults.button with
                                         Label = TextSource.Literal "+ Increment"
-                                        OnClick = Action.dispatch Increment } ] } ] }
+                                        OnClick = Some(Action.dispatch Increment) } ] } ] }
 
 // ─── BindingSources (the data side of the tree) ─────────────────────────────
 //

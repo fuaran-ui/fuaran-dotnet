@@ -86,7 +86,7 @@ let build () : Node<Msg> =
                         Source = binding.query "salesRows" (fun r -> r) }
                   Fuaran.button "reload"
                     { Defaults.button<Msg> with
-                        OnClick = Action.dispatch LoadData } ] }
+                        OnClick = Some(Action.dispatch LoadData) } ] }
 """
 
 /// The same app with the `salesRows` query removed from the registration —
@@ -408,7 +408,7 @@ let build () =
                         Source = binding.query "totalRevneu" (fun r -> r) }
                   Fuaran.button "b"
                     { Defaults.button with
-                        OnClick = Action.dispatch LoadDate } ] }
+                        OnClick = Some(Action.dispatch LoadDate) } ] }
 """
               |> ignore
 

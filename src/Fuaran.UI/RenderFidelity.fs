@@ -645,14 +645,21 @@ let all: FidelityRow list =
       row
           "Button"
           false
-          "the label, variant, disabled binding and the declared action"
-          "the button element with its classes, resolved label and `disabled` state, carrying no event handlers"
+          "the label, variant, disabled binding, and the declared primary `onClick` action and/or bounded `menu` secondary action items"
+          "for a single-action button (`menu` empty), the `<button>` element with its classes, resolved label and `disabled` state, carrying no event handlers; when `menu` is non-empty (Phase 3341 / D118), a deterministic zero-JS `<details class=\"fuaran-button-menu\">` disclosure (either standalone for a pure menu button when `onClick` is absent, or paired beside the primary `<button class=\"fuaran-button … fuaran-button-split-primary\" type=\"button\">` inside `<div class=\"fuaran-button-split\" role=\"group\">` for a split button) whose `<summary>` trigger opens `<div class=\"fuaran-button-menu-list\" role=\"menu\">` holding `<button class=\"fuaran-button-menu-item…\" type=\"button\" role=\"menuitem\" data-menu-index=\"<i>\">` items with per-item tone classes and native `disabled` / `aria-disabled=\"true\"` state"
           (RichTier.Behavioural(
-              "the declared action is wired on hydration",
-              "the control is inert server-side and gains behaviour, not structure, at hydration (Phase 143)"
+              "the declared primary and secondary menu actions are wired on hydration with WAI-ARIA `aria-haspopup=\"menu\"`, roving arrow/Home/End focus, Escape focus return, outside-pointer dismiss, and per-item `CanDispatch` checking",
+              "the single-action control is inert server-side and gains behaviour at hydration (Phase 143); split and action-menu buttons floor on native `<details>` disclosure server-side and upgrade to the WAI-ARIA menu button pattern on the client while keeping the identical `fuaran-*` class set (Phase 3341)"
           ))
-          []
-          "docs/SSR.md (Input - rendered inert)"
+          [ "btn-1"; "button-split-menu-1" ]
+          "docs/SSR.md (Input - rendered inert); WIRE_FORMAT.md §3.6.54"
+      |> announces
+          [ { pinsRole "the split-button container pairing primary and chevron triggers" "group" with
+                Condition = Some "both `onClick` and a non-empty `menu` are declared" }
+            { pinsRole "the secondary action menu container" "menu" with
+                Condition = Some "a non-empty `menu` is declared" }
+            { pinsRole "each secondary action item button" "menuitem" with
+                Condition = Some "a non-empty `menu` is declared" } ]
 
       plain
           "Callout"

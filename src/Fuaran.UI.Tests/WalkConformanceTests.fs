@@ -335,7 +335,7 @@ let private census: CensusRow list =
               "b"
               { Defaults.button with
                   Label = TextSource.Literal "Go"
-                  OnClick = Action.SetState("cw-dispatch-dest", None, Some(Binding.State("cw-dispatch", None))) }
+                  OnClick = Some(Action.SetState("cw-dispatch-dest", None, Some(Binding.State("cw-dispatch", None)))) }
         ExpectRead = true
         ExpectSubscribe = false
         Asymmetry =

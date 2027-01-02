@@ -2415,9 +2415,13 @@ let private walkTree<'Msg>
         | NodeKind.Button b ->
             recordBindingOpt inUses readerId b.Disabled
             recordText inUses readerId b.Label
-            // OnClick is a wire-survivable Action slot (Phase 428).
-            recordCalls inUses readerId b.OnClick
+            // OnClick and Menu items are wire-survivable Action slots (Phases 428 / 3341).
+            b.OnClick |> Option.iter (recordCalls inUses readerId)
             recordTextOpt inUses readerId b.Tooltip
+
+            for item in b.Menu do
+                recordText inUses readerId item.Label
+                recordCalls inUses readerId item.Action
         | NodeKind.Toggle t ->
             recordBindingOpt inUses readerId t.Disabled
             recordText inUses readerId t.Label

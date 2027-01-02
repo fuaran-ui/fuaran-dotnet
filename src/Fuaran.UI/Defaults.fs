@@ -432,13 +432,23 @@ let progress: ProgressSpec =
 
 // ─── Input defaults ─────────────────────────────────────────────────────────
 
+/// Phase 3341 (D118) — zero `ButtonMenuItem` seed (`Disabled = false`,
+/// `Tone = ToneVariant.Default`, both omitted on the wire).
+let buttonMenuItem<'Msg> : ButtonMenuItem<'Msg> =
+    { Action = Action.Chain []
+      Disabled = false
+      Icon = Option.None
+      Label = emptyLiteral
+      Tone = ToneVariant.Default }
+
 let button<'Msg> : ButtonSpec<'Msg> =
     { Label = emptyLiteral
-      OnClick = Action.Chain []
+      OnClick = Some(Action.Chain [])
       Icon = Option.None
       Tooltip = Option.None
       Disabled = Option.None
-      Affordance = Option.None }
+      Affordance = Option.None
+      Menu = [] }
 
 /// Phase 2538 (D104) — standalone boolean toggle outside `Form` / `Filters`.
 /// `OnChange = None` arms the renderer's `State` / `Filter` write-back default;

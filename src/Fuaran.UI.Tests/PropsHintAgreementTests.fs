@@ -35,7 +35,8 @@ open Fuaran.UI.AiTools
 /// name: derived readings an agent cannot write back under that name.
 let private peeks: Map<string, string list> =
     Map.ofList
-        [ "Chart", [ "SeriesColumns" ]
+        [ "Button", [ "MenuCount" ]
+          "Chart", [ "SeriesColumns" ]
           "CodeBlock", [ "CodeLength"; "HighlightLineCount" ]
           "Custom", [ "ContentHashAlgorithm"; "ContentHashStrictness"; "ExposedNodeIdCount" ]
           "Drawing", [ "ShapeCount" ]

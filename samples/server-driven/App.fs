@@ -56,7 +56,7 @@ let private btn (id: string) (label: string) (msg: Msg) : Node<obj> =
         id
         { Defaults.button<obj> with
             Label = TextSource.Literal label
-            OnClick = dispatch msg }
+            OnClick = Some(dispatch msg) }
 
 /// Tab 0 — the counter. The card heading doubles as the tab label
 /// (Card-heading inference; no explicit TabHeaders needed).

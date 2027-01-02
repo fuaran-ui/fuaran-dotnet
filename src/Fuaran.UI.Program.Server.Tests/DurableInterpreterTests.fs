@@ -1816,16 +1816,18 @@ let private checkedSessionOf (services: ServerServices) (onCall: Action<obj>) : 
                           { Defaults.button<obj> with
                               Label = TextSource.Literal "ask"
                               OnClick =
-                                  Action.Confirm(
-                                      TextSource.Literal "Sure?",
-                                      Action.SetState("ok", Some(Fuaran.Core.JBool false), None),
-                                      None
+                                  Some(
+                                      Action.Confirm(
+                                          TextSource.Literal "Sure?",
+                                          Action.SetState("ok", Some(Fuaran.Core.JBool false), None),
+                                          None
+                                      )
                                   ) }
                       Fuaran.button
                           "call"
                           { Defaults.button<obj> with
                               Label = TextSource.Literal "call"
-                              OnClick = onCall } ] }
+                              OnClick = Some(onCall) } ] }
 
     ServerSession.init services empty (WireTree.ofDecoded tree)
 

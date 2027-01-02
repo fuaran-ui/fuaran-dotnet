@@ -395,7 +395,14 @@ internal sealed class ButtonBuilder : NodeBuilder
 
     protected override NodeKind<object> BuildKind() =>
         NodeKind<object>.NewButton(
-            new FsGen.ButtonSpec<object>(_label, _onClick, _icon, _tooltip, _disabled, Fs.None<FsGen.Affordance>()));
+            new FsGen.ButtonSpec<object>(
+                _label,
+                Fs.Some(_onClick),
+                _icon,
+                _tooltip,
+                _disabled,
+                Fs.None<FsGen.Affordance>(),
+                Microsoft.FSharp.Collections.FSharpList<FsGen.ButtonMenuItem<object>>.Empty));
 }
 
 /// <summary>A single form field. DU field-kinds surface as factory methods

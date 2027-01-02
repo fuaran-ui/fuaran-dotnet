@@ -52,17 +52,17 @@ let private view (m: Model) : Node<Msg> =
                 [ Fuaran.button
                       "a"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch(Click "a") }
+                          OnClick = Some(Action.Dispatch(Click "a")) }
                   Fuaran.button
                       "b"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch(Click "b") }
+                          OnClick = Some(Action.Dispatch(Click "b")) }
                   // One gesture whose fold dispatches two messages: the second
                   // is the one a test's update refuses.
                   Fuaran.button
                       "ab"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Chain [ Action.Dispatch(Click "a"); Action.Dispatch(Click "x") ] }
+                          OnClick = Some(Action.Chain [ Action.Dispatch(Click "a"); Action.Dispatch(Click "x") ]) }
                   Fuaran.markdown "log" (String.concat "," m) ] }
 
 let private render (n: Node<Msg>) = $"<f id='{n.Id}'/>"

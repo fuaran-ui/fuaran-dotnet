@@ -25,7 +25,7 @@ let members: Map<string, Map<string, Reach>> =
         [
             "Badge", Map.ofList [ "Label", Reach.Reached ]
             "Box", Map.ofList [ "BreakBefore", Reach.Reached; "Children", Reach.Excluded; "Heading", Reach.Reached; "KeepTogether", Reach.Reached; "KeyBindings", Reach.Reached; "Layout", Reach.Reached; "Role", Reach.Reached; "ThemeScope", Reach.Reached ]
-            "Button", Map.ofList [ "Affordance", Reach.Reached; "Disabled", Reach.Binding; "Icon", Reach.Reached; "Label", Reach.Reached; "OnClick", Reach.Reached; "Tooltip", Reach.Excluded ]
+            "Button", Map.ofList [ "Affordance", Reach.Reached; "Disabled", Reach.Binding; "Icon", Reach.Reached; "Label", Reach.Reached; "Menu", Reach.Reached; "OnClick", Reach.Reached; "Tooltip", Reach.Excluded ]
             "Callout", Map.ofList [ "Body", Reach.Reached; "Dismissable", Reach.Reached; "Heading", Reach.Reached; "Icon", Reach.Reached; "OnDismiss", Reach.Reached ]
             "Chart", Map.ofList [ "Annotations", Reach.Reached; "BinEndField", Reach.Reached; "BrushStateKey", Reach.Reached; "CentreLabel", Reach.Reached; "ColumnField", Reach.Reached; "Curve", Reach.Reached; "DataLabels", Reach.Reached; "Exportable", Reach.Reached; "FacetField", Reach.Reached; "FactField", Reach.Reached; "FunnelBase", Reach.Reached; "GroupField", Reach.Reached; "Handles", Reach.Reached; "Inertia", Reach.Reached; "InnerRadius", Reach.Reached; "Interval", Reach.Reached; "Kind", Reach.Reached; "LegendPosition", Reach.Reached; "Markers", Reach.Reached; "MoverThreshold", Reach.Reached; "Normalized", Reach.Reached; "OnPointClick", Reach.Excluded; "Orientation", Reach.Reached; "OutlierField", Reach.Reached; "PathField", Reach.Reached; "Regions", Reach.Reached; "RowField", Reach.Reached; "Scale", Reach.Reached; "Series", Reach.Reached; "Series2", Reach.Reached; "ShowNavigator", Reach.Reached; "SizeField", Reach.Reached; "SortBy", Reach.Reached; "Source", Reach.Binding; "Stacked", Reach.Reached; "Stages", Reach.Reached; "Steps", Reach.Reached; "Subtitle", Reach.Reached; "Title", Reach.Reached; "ValueFormat", Reach.Reached; "ViewportStateKey", Reach.Reached; "WithheldField", Reach.Reached; "XField", Reach.Reached; "XScale", Reach.Reached; "XTitle", Reach.Reached; "Y2Format", Reach.Reached; "Y2Scale", Reach.Reached; "Y2Title", Reach.Reached; "YFields", Reach.Reached; "YScale", Reach.Reached; "YTitle", Reach.Reached ]
             "CodeBlock", Map.ofList [ "Code", Reach.Reached; "Copyable", Reach.Reached; "HighlightLines", Reach.Reached; "Language", Reach.Reached; "LineNumbers", Reach.Reached ]
@@ -105,9 +105,16 @@ let write (read: IRead) (field: string) (v: obj) (kind: NodeKind<'Msg>) : Result
             read.Read(JsonDecode.Coerce.tryButtonAffordanceOption, v)
             |> Result.map (fun x -> NodeKind.Button { spec with Affordance = x })
         )
+    | NodeKind.Button spec, "Menu" ->
+        Some(
+            read.Read(JsonDecode.Coerce.tryButtonMenuItemList, v)
+            |> Result.bind (fun x -> if List.isEmpty x && spec.OnClick.IsNone then Error "a Button carries \u0027onClick\u0027 or a non-empty \u0027menu\u0027" else Ok x)
+            |> Result.map (fun x -> NodeKind.Button { spec with Menu = x })
+        )
     | NodeKind.Button spec, "OnClick" ->
         Some(
-            read.Read(JsonDecode.Coerce.tryAction, v)
+            read.Read(JsonDecode.Coerce.tryActionOption, v)
+            |> Result.bind (fun x -> if x.IsNone && List.isEmpty spec.Menu then Error "a Button carries \u0027onClick\u0027 or a non-empty \u0027menu\u0027" else Ok x)
             |> Result.map (fun x -> NodeKind.Button { spec with OnClick = x })
         )
     | NodeKind.Chart spec, "Annotations" ->

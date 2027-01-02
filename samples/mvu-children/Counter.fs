@@ -24,7 +24,7 @@ let private button (id: string) (label: string) (msg: Msg) : Node<Msg> =
         id
         { Defaults.button with
             Label = TextSource.Literal label
-            OnClick = Action.dispatch msg }
+            OnClick = Some(Action.dispatch msg) }
 
 let private view (count: int) : TreeView<Msg> =
     Fuaran.stack

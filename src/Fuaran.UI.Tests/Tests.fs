@@ -186,7 +186,7 @@ let tests =
                       "submit-button"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Submit"
-                          OnClick = Action.dispatch (SelectRow 0) }
+                          OnClick = Some(Action.dispatch (SelectRow 0)) }
 
               Expect.equal (idOf node) "submit-button" "Id is set"
               Expect.equal (node.Style |> Option.map _.Tone) (Some ToneVariant.Brand) "Primary tone set"
@@ -197,8 +197,8 @@ let tests =
                   Expect.equal (literalOf spec.Label) "Submit" "Label set"
 
                   match spec.OnClick with
-                  | Action.Dispatch(SelectRow 0) -> ()
-                  | other -> failtestf "Expected Action.Dispatch(SelectRow 0), got %A" other
+                  | Some(Action.Dispatch(SelectRow 0)) -> ()
+                  | other -> failtestf "Expected Some(Action.Dispatch(SelectRow 0)), got %A" other
               | other -> failtestf "Expected NodeKind.Button, got %A" other
           }
 

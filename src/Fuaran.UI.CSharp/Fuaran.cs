@@ -206,20 +206,59 @@ public static partial class Fuaran
 
     // ─── Input ────────────────────────────────────────────────────────────────
 
+    internal static Microsoft.FSharp.Collections.FSharpList<FsGen.ButtonMenuItem<object>> MenuItems(
+        IEnumerable<ButtonMenuItemOptions>? items) =>
+        Fs.List((items ?? Enumerable.Empty<ButtonMenuItemOptions>()).Select(m =>
+            // Generated ButtonMenuItem ctor is Generated.fs declaration order
+            // (Action, Disabled, Icon, Label, Tone).
+            new FsGen.ButtonMenuItem<object>(
+                (m.Action ?? FuaranAction.Empty).Inner,
+                m.Disabled,
+                Icon(m.Icon),
+                m.Label.Inner,
+                m.Tone.ToFs())));
+
     /// <summary>A button. <c>OnClick</c> takes a wire-representable
-    /// <see cref="FuaranAction"/> (Phase 1153) — unset raises nothing.</summary>
-    public static FuaranNode Button(ButtonOptions options) =>
-        new(FsFactory.button<object>(
+    /// <see cref="FuaranAction"/> (Phase 1153); when <c>Menu</c> is empty or unset,
+    /// unset <c>OnClick</c> defaults to <see cref="FuaranAction.Empty"/>, whereas
+    /// when <c>Menu</c> is non-empty, unset <c>OnClick</c> omits <c>onClick</c>
+    /// (pure action-menu button; Phase 3341, D118).</summary>
+    public static FuaranNode Button(ButtonOptions options)
+    {
+        var hasMenu = options.Menu is { Count: > 0 };
+        var onClickOpt =
+            options.OnClick is not null
+                ? Fs.Some(options.OnClick.Inner)
+                : hasMenu
+                    ? Fs.None<FsGen.Action<object>>()
+                    : Fs.Some(FuaranAction.Empty.Inner);
+
+        return new(FsFactory.button<object>(
             options.Id,
             // Generated ButtonSpec ctor is Generated.fs declaration order (Label,
-            // OnClick, Icon, Tooltip, Disabled, Affordance).
+            // OnClick, Icon, Tooltip, Disabled, Affordance, Menu).
             new FsGen.ButtonSpec<object>(
                 options.Label.Inner,
-                (options.OnClick ?? FuaranAction.Empty).Inner,
+                onClickOpt,
                 Icon(options.Icon),
                 Fs.None<FsGen.TextSource>(),
                 Fs.None<global::Fuaran.UI.Generated.Binding<bool>>(),
-                Fs.None<FsGen.Affordance>())));
+                Fs.None<FsGen.Affordance>(),
+                MenuItems(options.Menu))));
+    }
+
+    /// <summary>A pure secondary action-menu button (<c>onClick</c> omitted; Phase 3341, D118).</summary>
+    public static FuaranNode MenuButton(string id, Text label, IReadOnlyList<ButtonMenuItemOptions> menu, string? icon = null) =>
+        Button(new ButtonOptions { Id = id, Label = label, Icon = icon, Menu = menu });
+
+    /// <summary>A split primary-plus-chevron button (<c>onClick</c> + <c>menu</c>; Phase 3341, D118).</summary>
+    public static FuaranNode SplitButton(
+        string id,
+        Text label,
+        FuaranAction onClick,
+        IReadOnlyList<ButtonMenuItemOptions> menu,
+        string? icon = null) =>
+        Button(new ButtonOptions { Id = id, Label = label, Icon = icon, OnClick = onClick, Menu = menu });
 
     /// <summary>An ergonomic primary button (<c>Tone = Brand</c>, <c>Appearance = Solid</c>).</summary>
     public static FuaranNode PrimaryButton(ButtonOptions options) =>

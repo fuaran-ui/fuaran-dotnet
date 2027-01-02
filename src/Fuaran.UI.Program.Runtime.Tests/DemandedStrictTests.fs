@@ -22,7 +22,7 @@ let private btn (id: string) (action: Action<obj>) : Node<obj> =
     Fuaran.button
         id
         { Defaults.button<obj> with
-            OnClick = action }
+            OnClick = Some(action) }
 
 let private wireOf (action: Action<obj>) : WireTree =
     WireTree.ofDecoded (

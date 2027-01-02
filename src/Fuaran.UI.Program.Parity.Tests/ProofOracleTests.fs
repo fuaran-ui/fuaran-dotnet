@@ -831,7 +831,7 @@ let private driverFixture (onClick: Action<obj>) : Node<obj> =
         [ Fuaran.button
               "set"
               { Defaults.button<obj> with
-                  OnClick = onClick }
+                  OnClick = Some(onClick) }
           boundMarkdown "count" "msg" ]
 
 // ─── Corpus B: generated trees, and the data-bearing kinds ──────────────────

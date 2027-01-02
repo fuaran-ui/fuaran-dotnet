@@ -41,27 +41,30 @@ let private view (m: int) : Node<Msg> =
                 [ Fuaran.button
                       "inc"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Inc }
+                          OnClick = Some(Action.Dispatch Inc) }
                   Fuaran.markdown "count" (string m)
                   Fuaran.button
                       "chain"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Chain [ Action.Dispatch Inc; Action.Dispatch(Add 10); Action.Dispatch Inc ] }
+                          OnClick =
+                              Some(Action.Chain [ Action.Dispatch Inc; Action.Dispatch(Add 10); Action.Dispatch Inc ]) }
                   Fuaran.button
                       "nav"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self) }
+                          OnClick = Some(Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self)) }
                   Fuaran.button
                       "nav-then-inc"
                       { Defaults.button<Msg> with
                           OnClick =
-                              Action.Chain
-                                  [ Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self)
-                                    Action.Dispatch Inc ] }
+                              Some(
+                                  Action.Chain
+                                      [ Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self)
+                                        Action.Dispatch Inc ]
+                              ) }
                   Fuaran.button
                       "ask"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Confirm(TextSource.Literal "Add five?", Action.Dispatch(Add 5), None) } ] }
+                          OnClick = Some(Action.Confirm(TextSource.Literal "Add five?", Action.Dispatch(Add 5), None)) } ] }
 
 let private stubRender (n: Node<Msg>) : string = $"<f id='{n.Id}'/>"
 

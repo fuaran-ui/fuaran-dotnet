@@ -26,7 +26,7 @@ let private navButton<'Msg> (id: string) (label: string) (route: string) : Node<
         id
         { Defaults.button<'Msg> with
             Label = TextSource.Literal label
-            OnClick = Action.navigate route }
+            OnClick = Some(Action.navigate route) }
 
 let build<'Msg> (count: int) (onBoot: Action<'Msg>) : Node<'Msg> =
     Fuaran.dashboard
@@ -90,7 +90,7 @@ let build<'Msg> (count: int) (onBoot: Action<'Msg>) : Node<'Msg> =
                                     "bootBtn"
                                     { Defaults.button<'Msg> with
                                         Label = TextSource.Literal "Boot the interactive island"
-                                        OnClick = onBoot } ] }
+                                        OnClick = Some(onBoot) } ] }
 
                   Fuaran.disclosure
                       "dsc"

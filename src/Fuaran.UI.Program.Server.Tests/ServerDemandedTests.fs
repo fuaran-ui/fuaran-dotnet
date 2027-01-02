@@ -49,7 +49,7 @@ let private treeCalling (target: string) : Node<obj> =
                       "call"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "call"
-                          OnClick = Action.Call(target, None, None) } ] }
+                          OnClick = Some(Action.Call(target, None, None)) } ] }
 
 let private handlerOf (stages: HandlerStage list) : Handler = { Name = "work"; Stages = stages }
 

@@ -46,7 +46,7 @@ let private buildFixtureTree () : Node<obj> =
                           "row-btn"
                           { Defaults.button with
                               Label = TextSource.Literal "Deploy"
-                              OnClick = Action.Notify("deploy", Fuaran.Core.JStr "") } ] }
+                              OnClick = Some(Action.Notify("deploy", Fuaran.Core.JStr "")) } ] }
 
     let unequalCardsRow =
         Fuaran.stack
@@ -116,7 +116,7 @@ let private buildFixtureTree () : Node<obj> =
                                   "grid-btn"
                                   { Defaults.button with
                                       Label = TextSource.Literal "Approve"
-                                      OnClick = Action.Notify("approve", Fuaran.Core.JStr "") })) ] }
+                                      OnClick = Some(Action.Notify("approve", Fuaran.Core.JStr "")) })) ] }
 
     let controlsColumn =
         Fuaran.stack

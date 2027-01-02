@@ -176,7 +176,7 @@ let private navButton (id: string, label: string) : Node<Msg> =
         ("nav-" + id)
         { Defaults.button with
             Label = TextSource.Literal label
-            OnClick = Action.dispatch (Go id) }
+            OnClick = Some(Action.dispatch (Go id)) }
 
 /// Every child's scope is formed under this host's name.
 let private host = ChildHost "shell"

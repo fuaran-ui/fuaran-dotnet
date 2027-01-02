@@ -4135,7 +4135,44 @@ let all: RejectFixture list =
         ExpectedPath = "$.kind.expandedStateKey"
         IsOp = false
         Description =
-          "Phase 3340 — DataGrid declaring host-reserved expandedStateKey ('host.*') is refused with WRONG_TYPE at $.kind.expandedStateKey" } ]
+          "Phase 3340 — DataGrid declaring host-reserved expandedStateKey ('host.*') is refused with WRONG_TYPE at $.kind.expandedStateKey" }
+      // Phase 3341 (D118) — ButtonSpec.menu and ButtonMenuItem refusals.
+      { Id = "reject-button-menu-empty-without-onclick"
+        Json = """{"id":"r-3341-0","kind":{"$type":"Button","label":"Actions","menu":[]}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.menu"
+        IsOp = false
+        Description =
+          "Phase 3341 — Button omitting onClick while supplying an empty menu array is refused with WRONG_TYPE at $.kind.menu" }
+      { Id = "reject-button-menu-blank-label"
+        Json =
+          """{"id":"r-3341-1","kind":{"$type":"Button","label":"Actions","menu":[{"action":{"$type":"Print"},"label":"   "}]}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.menu[0].label"
+        IsOp = false
+        Description =
+          "Phase 3341 — ButtonMenuItem carrying a whitespace-only literal label is refused with WRONG_TYPE at $.kind.menu[0].label" }
+      { Id = "reject-button-menu-blank-icon"
+        Json =
+          """{"id":"r-3341-2","kind":{"$type":"Button","label":"Actions","menu":[{"action":{"$type":"Print"},"icon":"  ","label":"Print"}]}}"""
+        ExpectedCode = DecodeErrorCode.WRONG_TYPE
+        ExpectedPath = "$.kind.menu[0].icon"
+        IsOp = false
+        Description =
+          "Phase 3341 — ButtonMenuItem carrying a whitespace-only icon name is refused with WRONG_TYPE at $.kind.menu[0].icon" }
+      { Id = "reject-button-menu-over-cap"
+        Json =
+          let items =
+              [ for i in 1 .. (Fuaran.UI.WireLimits.MaxButtonMenuItems + 1) ->
+                    sprintf """{"action":{"$type":"Print"},"label":"Item %d"}""" i ]
+              |> String.concat ","
+
+          sprintf """{"id":"r-3341-3","kind":{"$type":"Button","label":"Actions","menu":[%s]}}""" items
+        ExpectedCode = DecodeErrorCode.LIMIT_EXCEEDED
+        ExpectedPath = "$.kind.menu"
+        IsOp = false
+        Description =
+          "Phase 3341 — Button.menu exceeding MaxButtonMenuItems (33 > 32, WIRE_FORMAT 21.13) is refused with LIMIT_EXCEEDED at $.kind.menu" } ]
 
 /// The FULL defect list of each multi-defect reject fixture (WIRE_FORMAT §29;
 /// Phase 1935), emitted as the manifest's `expectedDefects`. An entry absent here

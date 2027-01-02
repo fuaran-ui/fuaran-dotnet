@@ -2075,6 +2075,12 @@ type PreEmitDefect =
     /// equals `rowKeyField`; or `expandedStateKey` is empty/whitespace or uses the
     /// reserved `host.` prefix.
     | TreeGridFieldInvalid of nodeId: string * field: string * problem: string
+    /// **FUARAN227 (Error, Phase 3341, D118)**. A `Button` declares an invalid
+    /// action configuration (`onClick` / `menu`): neither `onClick` nor a
+    /// non-empty `menu` is supplied, `menu` exceeds `MaxButtonMenuItems = 32`
+    /// (WIRE_FORMAT §21.13), or a `ButtonMenuItem` carries a statically blank
+    /// `label` or blank `icon`.
+    | ButtonMenuInvalid of nodeId: string * problem: string
 
     /// **FUARAN137 (Error)**. A chart annotation whose value is NON-FINITE —
     /// NaN, or either infinity (Phase 1490, §4l).
@@ -3698,6 +3704,13 @@ module DefectCodes =
               Severity.Error,
               "grid '{nodeId}' declares invalid treegrid {field}: {problem} (Phase 3340, D117)",
               "Phase 3340"
+          )
+          row (
+              "ButtonMenuInvalid",
+              "FUARAN227",
+              Severity.Error,
+              "button '{nodeId}' declares invalid action menu: {problem} (Phase 3341, D118)",
+              "Phase 3341"
           ) ]
 
     let private byVariant: Map<string, DefectCodeRow> =
@@ -4392,6 +4405,7 @@ let private describeArgs (d: PreEmitDefect) : string * (string * string) list =
         "ProjectionAccountSourceInvalid", [ "projection", projection; "kind", kind; "source", source ]
     | PreEmitDefect.TreeGridFieldInvalid(nodeId, field, problem) ->
         "TreeGridFieldInvalid", [ "nodeId", nodeId; "field", field; "problem", problem ]
+    | PreEmitDefect.ButtonMenuInvalid(nodeId, problem) -> "ButtonMenuInvalid", [ "nodeId", nodeId; "problem", problem ]
     | PreEmitDefect.DrawingManipulationEmpty nodeId -> "DrawingManipulationEmpty", [ "nodeId", nodeId ]
     | PreEmitDefect.DrawingManipulationStateKeyInvalid(nodeId, channel, stateKey, reason) ->
         "DrawingManipulationStateKeyInvalid",
@@ -9224,7 +9238,36 @@ let private validateLocated
         | NodeKind.Select spec -> FormRules.select ctx n spec
         | NodeKind.Filters spec -> FormRules.filters ctx n spec
         | NodeKind.FileUpload spec -> FormRules.fileUpload ctx n spec
-        | NodeKind.Button _ -> ()
+        | NodeKind.Button spec ->
+            if spec.OnClick.IsNone && List.isEmpty spec.Menu then
+                ctx.Defects.Add(
+                    PreEmitDefect.ButtonMenuInvalid(n.Id, "neither onClick nor a non-empty menu is supplied")
+                )
+
+            if spec.Menu.Length > WireLimits.MaxButtonMenuItems then
+                ctx.Defects.Add(
+                    PreEmitDefect.ButtonMenuInvalid(
+                        n.Id,
+                        sprintf
+                            "menu has %d items, exceeding the maximum of %d (WIRE_FORMAT §21.13)"
+                            spec.Menu.Length
+                            WireLimits.MaxButtonMenuItems
+                    )
+                )
+
+            spec.Menu
+            |> List.iteri (fun i item ->
+                if isEmptyTextSource item.Label then
+                    ctx.Defects.Add(
+                        PreEmitDefect.ButtonMenuInvalid(n.Id, sprintf "menu[%d].label must be non-empty" i)
+                    )
+
+                match item.Icon with
+                | Some icon when System.String.IsNullOrWhiteSpace icon ->
+                    ctx.Defects.Add(
+                        PreEmitDefect.ButtonMenuInvalid(n.Id, sprintf "menu[%d].icon must be non-empty when present" i)
+                    )
+                | _ -> ())
         | NodeKind.Toggle _ -> ()
         | NodeKind.Chart spec -> ChartRules.check ctx n spec
         // The other visualisations are leaves with no pre-emit invariants yet.

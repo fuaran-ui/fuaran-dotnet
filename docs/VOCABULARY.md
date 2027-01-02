@@ -1279,6 +1279,16 @@ which is a different gate with a different remedy (merge two near-synonyms; do n
 
 ---
 
+## Phase 3341 charter walk — compact secondary action menu and split-button on `ButtonSpec` (`ButtonSpec.menu` and `ButtonMenuItem`, §2.1 field additions, `D118`, RULED 2027-01-02)
+
+- **Scope:** Spec-record field extension on `ButtonSpec` (`menu: ButtonMenuItem<'Msg> list` omitted on the wire when `[]`, bounded at `MaxButtonMenuItems = 32` per `WIRE_FORMAT` §21.1 / §21.13, plus relaxing `onClick` to `Action<'Msg> option` whenever `menu` is non-empty; `D118`). Zero new top-level `NodeKind` discriminators (the 45-kind top-level choice set does not move). Every pre-existing single-action `Button` document (`onClick` present, `menu` empty) encodes and renders 100% byte-identically.
+- **§1.1 Demand:** Toolbars, row/header action bars, and commit workflows requiring either a primary action paired with secondary alternatives (split button: *Save* + `▾` [*Save as draft*, *Save and close*]) or a compact overflow action menu (`⋯` / *Actions* `▾` [*Export CSV*, *Duplicate*, *Archive*]) without mutating form/select value bindings.
+- **§1.2 Irreducibility:** `Select` is a value-holding choice input (`role="combobox"` / `<select>`) rather than a stateless action menu (`role="menu"` / `role="menuitem"`), while hand-wiring four-node `Button` + boolean `State` key + `Modal(Popover)` compositions inflates tree node count 4×, pollutes application state with transient popup open/close flags, and forfeits WAI-ARIA `aria-haspopup="menu"` + roving arrow/Escape focus management and zero-JS `<details>` SSR disclosure. Extending `ButtonSpec` at the §2.1 field tier expresses both split buttons (`onClick` + `menu`) and pure menu buttons (`menu` without `onClick`) with zero kind-confusion tax.
+- **§1.3 Cost:** Five-field `ButtonMenuItem` record (`action`, `disabled` omit-at-`false`, `icon?`, `label`, `tone` omit-at-`Default`), optional `ButtonSpec.onClick` + omit-at-`[]` `ButtonSpec.menu` bounded at `MaxButtonMenuItems = 32` (`LIMIT_EXCEEDED` at `$.kind.menu`), Draft 2020-12 `schema.json` + `UpdatePropReach` cross-field guards + pre-emit defect `FUARAN227`, `BindingWalk` / `Operability` / `AiTools` / `Program` / `ServerDriven` action traversal and default-deny `CanDispatch` + disabled `NodeUnavailable` enforcement, dedicated `ButtonMenuControl.fs` WAI-ARIA client menu component + TS twin, deterministic `<details>` SSR disclosure + synced logical CSS across all five conformant hosts (`.NET`, TypeScript, Python, Go, Rust), C#/VB veneer helpers, and §11 corpus vectors (`nodes/button-split-menu-1.json`, four `reject/reject-button-menu-*.json` vectors, `apply/update-prop-reach-apply.json`, `render-fidelity.json`).
+- **§3 Confusion delta (named for evaluation):** Clear boundary against `NodeKind.Select` and `NodeKind.Disclosure`: `Button` with `menu` dispatches discrete `Action`s (`role="menu"` / `role="menuitem"`), `Select` chooses and holds a bound scalar/list value (`source` + `value`/`values`), and `Disclosure` expands arbitrary child `Node` content (`children` + `open`).
+
+---
+
 ## See also
 
 - [`STABILITY.md`](../STABILITY.md) – version-bump classification of a kind change (this charter governs

@@ -468,7 +468,7 @@ let structuralQueryTests =
                             "submit-button"
                             { Defaults.button with
                                 Label = TextSource.Literal "Submit"
-                                OnClick = Action.Dispatch "SubmitPressed" }
+                                OnClick = Some(Action.Dispatch "SubmitPressed") }
 
                     let options = Options.labelled (fun (m: string) -> Some m)
 

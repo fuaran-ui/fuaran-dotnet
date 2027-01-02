@@ -531,6 +531,22 @@
       return payload;
     }
     if (type === "click" && target.closest) {
+      // Phase 3341 — secondary action menu item clicks (`ButtonSpec.menu`):
+      // bridge `data-menu-index` as `payload.menuIndex` (and flush any
+      // `data-fuaran-commit` field on the same button), closing the enclosing
+      // `<details class="fuaran-button-menu">` disclosure.
+      var menuBtn = target.closest("[data-menu-index]");
+      if (menuBtn) {
+        var menuDetails = menuBtn.closest("details.fuaran-button-menu");
+        if (menuDetails) menuDetails.open = false;
+        var mp = { menuIndex: parseInt(menuBtn.getAttribute("data-menu-index"), 10) };
+        var menuCommit = target.closest("[" + COMMIT + "]");
+        if (menuCommit) {
+          var mfid = menuCommit.getAttribute(COMMIT);
+          mp[mfid] = fieldValue(byField(mfid));
+        }
+        return mp;
+      }
       // Explicit per-field flush ("Apply" — the OnCommitAction analogue): the
       // button carries data-fuaran-commit="<fieldId>"; harvest just that
       // buffered field so the server's Action.CommitLocal can commit it.
@@ -620,6 +636,12 @@
         // data-filter-name, not data-fuaran-field, so they're unaffected.)
         if ((type === "change" || type === "input") && ev.target.closest && ev.target.closest("[" + FIELD + "]"))
           return;
+        // Phase 3341: opening/closing `<details class="fuaran-button-menu">` via its
+        // `<summary>` trigger is pure local menu disclosure, never a server event.
+        if (type === "click" && ev.target.closest) {
+          var btnMenuSummary = ev.target.closest("summary");
+          if (btnMenuSummary && btnMenuSummary.closest("details.fuaran-button-menu")) return;
+        }
         // QW3 — declarative debounce on input/change.
         var ms = (type === "input" || type === "change") ? parseInt(el.getAttribute("data-fuaran-debounce"), 10) : NaN;
         if (ms > 0) {

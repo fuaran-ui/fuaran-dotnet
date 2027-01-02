@@ -645,7 +645,7 @@ let private runtimePostureTests =
                             "call"
                             { Defaults.button<obj> with
                                 Label = TextSource.Literal "call"
-                                OnClick = Action.Call("/orders", None, None) }
+                                OnClick = Some(Action.Call("/orders", None, None)) }
                         node ]
 
               let services = servicesWith (handlerWith "orders" "orders" readsMissing)

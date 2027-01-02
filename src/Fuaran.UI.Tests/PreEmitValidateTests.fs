@@ -41,7 +41,7 @@ let private setStateTree (key: string) (readers: Node<Msg> list) : Node<Msg> =
             "writer"
             { Defaults.button<Msg> with
                 Label = TextSource.Literal "Go"
-                OnClick = Action.SetState(key, Some(Fuaran.Core.JBool true), None) }
+                OnClick = Some(Action.SetState(key, Some(Fuaran.Core.JBool true), None)) }
 
     dashboard "root" (writer :: readers)
 
@@ -423,7 +423,7 @@ let private a11yButton (id: string) (label: string) : Node<Msg> =
         id
         { Defaults.button<Msg> with
             Label = TextSource.Literal label
-            OnClick = Action.Chain [] }
+            OnClick = Some(Action.Chain []) }
 
 /// The same button with a BOUND structural label — the shape no pre-emit walk
 /// can resolve, and which the family therefore never judges.
@@ -432,7 +432,7 @@ let private boundLabelButton (id: string) : Node<Msg> =
         id
         { Defaults.button<Msg> with
             Label = TextSource.Bound(Binding.State("caption", None))
-            OnClick = Action.Chain [] }
+            OnClick = Some(Action.Chain []) }
 
 /// Replace a node's accessibility trait — the author override the rules read.
 let private withTrait (a: Accessibility) (n: Node<Msg>) : Node<Msg> = { n with Accessibility = Some a }
@@ -479,7 +479,7 @@ let private actionButton (id: string) (action: Action<Msg>) : Node<Msg> =
         id
         { Defaults.button<Msg> with
             Label = TextSource.Literal "Go"
-            OnClick = action }
+            OnClick = Some(action) }
 
 /// Only the Phase 577 defect. The fixtures carry other shapes on purpose (a
 /// button with a bare `Chain` is inert to some rules and not others), so
@@ -1255,7 +1255,7 @@ let tests =
                       "set-view"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Details"
-                          OnClick = Action.SetState("view", Some(Fuaran.Core.JStr "details"), None) }
+                          OnClick = Some(Action.SetState("view", Some(Fuaran.Core.JStr "details"), None)) }
 
               let tree = dashboard "root" [ writer; switchNode ]
 
@@ -1453,10 +1453,12 @@ let tests =
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Track this order"
                           OnClick =
-                              Action.SetState(
-                                  "chosen-id",
-                                  None,
-                                  Some(Binding.Selection("no-such-grid", (fun (raw: obj) -> unbox raw), None, None))
+                              Some(
+                                  Action.SetState(
+                                      "chosen-id",
+                                      None,
+                                      Some(Binding.Selection("no-such-grid", (fun (raw: obj) -> unbox raw), None, None))
+                                  )
                               ) }
 
               match PreEmitValidate.validate (dashboard "root" [ writer ]) with
@@ -1487,7 +1489,7 @@ let tests =
                       "apply"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Apply"
-                          OnClick = Action.SetState("applied-dept", None, Some(Binding.Filter("dept", None))) }
+                          OnClick = Some(Action.SetState("applied-dept", None, Some(Binding.Filter("dept", None)))) }
 
               let defects =
                   match PreEmitValidate.validate (dashboard "root" [ chip; writer ]) with
@@ -1512,17 +1514,19 @@ let tests =
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Derive"
                           OnClick =
-                              Action.SetState(
-                                  "team-count",
-                                  None,
-                                  Some(
-                                      Binding.Transform(
-                                          TransformSource.Live(
-                                              Binding.State("members", None),
-                                              HostPrelude.TransformLive.emptySource
-                                          ),
-                                          groupCount,
-                                          None
+                              Some(
+                                  Action.SetState(
+                                      "team-count",
+                                      None,
+                                      Some(
+                                          Binding.Transform(
+                                              TransformSource.Live(
+                                                  Binding.State("members", None),
+                                                  HostPrelude.TransformLive.emptySource
+                                              ),
+                                              groupCount,
+                                              None
+                                          )
                                       )
                                   )
                               ) }
@@ -1553,7 +1557,7 @@ let tests =
                       "fetch"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Fetch"
-                          OnClick = Action.Call("/api/orders", None, Some(CallResultTarget.Query "orders")) }
+                          OnClick = Some(Action.Call("/api/orders", None, Some(CallResultTarget.Query "orders"))) }
 
               let tree = dashboard "root" [ fetchButton ]
 
@@ -1572,7 +1576,7 @@ let tests =
                       "fetch"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Fetch"
-                          OnClick = Action.Call("/api/orders", None, Some(CallResultTarget.Query "orders")) }
+                          OnClick = Some(Action.Call("/api/orders", None, Some(CallResultTarget.Query "orders"))) }
 
               let reader =
                   Fuaran.metric
@@ -1594,7 +1598,7 @@ let tests =
                       "fire"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Ping"
-                          OnClick = Action.Call("/api/ping", None, None) }
+                          OnClick = Some(Action.Call("/api/ping", None, None)) }
 
               let tree = dashboard "root" [ fireButton ]
 
@@ -8077,4 +8081,59 @@ let treeGridTests =
                                     Field = Some "account" } ] }
 
               Expect.contains (codesOf ungrounded) "FUARAN114" "ungrounded parentKeyField -> FUARAN114"
+          }
+
+          test
+              "Phase 3341 (D118) — FUARAN227 fires on empty Button (no onClick + empty menu), over-limit menu, blank item label, and blank item icon" {
+              let emptyBtn =
+                  Fuaran.button
+                      "btn-empty"
+                      { Defaults.button with
+                          Label = TextSource.Literal "Empty"
+                          OnClick = None
+                          Menu = [] }
+
+              let overLimitBtn =
+                  Fuaran.menuButton
+                      "btn-over"
+                      "More"
+                      [ for i in 1..33 ->
+                            ButtonMenuItem.create (sprintf "Item %d" i) (Action.Notify("act", Fuaran.Core.JStr "x")) ]
+
+              let blankItemLabelBtn =
+                  Fuaran.menuButton
+                      "btn-blank-item"
+                      "More"
+                      [ { Defaults.buttonMenuItem with
+                            Label = TextSource.Literal "   "
+                            Action = Action.Notify("act", Fuaran.Core.JStr "x") } ]
+
+              let blankItemIconBtn =
+                  Fuaran.menuButton
+                      "btn-blank-icon"
+                      "More"
+                      [ ButtonMenuItem.create "Delete" (Action.Notify("del", Fuaran.Core.JStr "x"))
+                        |> ButtonMenuItem.withIcon "  " ]
+
+              let validSplit =
+                  Fuaran.splitButton
+                      "btn-split"
+                      "Run"
+                      (Action.Notify("run", Fuaran.Core.JStr "now"))
+                      [ ButtonMenuItem.create "Schedule" (Action.SetState("sched", Some(Fuaran.Core.JBool true), None))
+                        |> ButtonMenuItem.withIcon "clock"
+                        ButtonMenuItem.create "Delete" (Action.Notify("del", Fuaran.Core.JStr "draft"))
+                        |> ButtonMenuItem.withTone ToneVariant.Critical ]
+
+              Expect.contains (codesOf emptyBtn) "FUARAN227" "neither onClick nor menu -> FUARAN227"
+              Expect.contains (codesOf overLimitBtn) "FUARAN227" "33 menu items (> 32) -> FUARAN227"
+              Expect.contains (codesOf blankItemLabelBtn) "FUARAN227" "blank menu item label -> FUARAN227"
+              Expect.contains (codesOf blankItemIconBtn) "FUARAN227" "blank menu item icon -> FUARAN227"
+              Expect.isFalse (List.contains "FUARAN227" (codesOf validSplit)) "valid split button has no FUARAN227"
+
+              let walk = BindingWalk.collect validSplit
+
+              Expect.isTrue
+                  (walk.StateKeys.Writes |> List.exists (fun (_, k) -> k = "sched"))
+                  "BindingWalk collects menu item state writes"
           } ]

@@ -45,7 +45,7 @@ let private button (id: string) (action: Action<obj>) : Node<obj> =
         id
         { Defaults.button<obj> with
             Label = TextSource.Literal id
-            OnClick = action }
+            OnClick = Some(action) }
 
 let private tree (children: Node<obj> list) : WireTree =
     WireTree.ofDecoded (

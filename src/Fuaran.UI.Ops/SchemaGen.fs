@@ -2000,16 +2000,50 @@ let private defs: (string * J) list =
             "name", str
             "disabled", binding "bool" ]
 
+      "ButtonMenuItem",
+      (let nonBlankStr = JObj [ "type", JStr "string"; "pattern", JStr "\\S" ]
+
+       let nonBlankTextSource =
+           JObj
+               [ "$ref", JStr "#/$defs/TextSource"
+                 "if", JObj [ "type", JStr "string" ]
+                 "then", JObj [ "pattern", JStr "\\S" ] ]
+
+       record
+           [ "action"; "label" ]
+           [ "action", ref "Action"
+             "disabled", boolean
+             "icon", nonBlankStr
+             "label", nonBlankTextSource
+             "tone", ref "ToneVariant" ])
+
       "ButtonSpec",
-      forbidding
-          [ "variant" ]
-          (record
-              [ "label"; "onClick" ]
-              [ "label", ref "TextSource"
-                "onClick", ref "Action"
-                "icon", str
-                "disabled", binding "bool"
-                "affordance", ref "Affordance" ])
+      (let baseRecord =
+          forbidding
+              [ "variant" ]
+              (record
+                  [ "label" ]
+                  [ "label", ref "TextSource"
+                    "onClick", ref "Action"
+                    "icon", str
+                    "disabled", binding "bool"
+                    "affordance", ref "Affordance"
+                    "menu",
+                    JObj
+                        [ "type", JStr "array"
+                          "items", ref "ButtonMenuItem"
+                          "maxItems", JInt Fuaran.UI.WireLimits.MaxButtonMenuItems ] ])
+
+       let requireOnClickOrNonEmptyMenu =
+           JArr
+               [ JObj [ "required", JArr [ JStr "onClick" ] ]
+                 JObj
+                     [ "required", JArr [ JStr "menu" ]
+                       "properties", JObj [ "menu", JObj [ "minItems", JInt 1 ] ] ] ]
+
+       match baseRecord with
+       | JObj fields -> JObj(fields @ [ "anyOf", requireOnClickOrNonEmptyMenu ])
+       | other -> other)
 
       "ToggleSpec",
       record

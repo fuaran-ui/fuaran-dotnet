@@ -1271,13 +1271,43 @@ let projectWith
                 if resolvedTrue spec.Disabled then
                     degrade DegradationRule.Disabled n.Id n
                     [ Piece.Element(line (label + " (unavailable)") (subtle ())) ]
+                elif List.isEmpty spec.Menu then
+                    match spec.OnClick with
+                    | Some oc ->
+                        match classifyAction ctx oc with
+                        | CardAction.OpenUrl url -> [ Piece.Element(actionSet (openUrl label url)) ]
+                        | CardAction.Execute(verb, action) ->
+                            degrade (DegradationRule.ActionAsExecute(action, verb)) n.Id n
+                            [ Piece.Element(actionSet (execute label verb n.Id "none")) ]
+                        | CardAction.NotProjectable rule -> openLive n rule label
+                    | None -> openLive n DegradationRule.OpenLive label
                 else
-                    match classifyAction ctx spec.OnClick with
-                    | CardAction.OpenUrl url -> [ Piece.Element(actionSet (openUrl label url)) ]
-                    | CardAction.Execute(verb, action) ->
-                        degrade (DegradationRule.ActionAsExecute(action, verb)) n.Id n
-                        [ Piece.Element(actionSet (execute label verb n.Id "none")) ]
-                    | CardAction.NotProjectable rule -> openLive n rule label
+                    let candidates =
+                        [ match spec.OnClick with
+                          | Some oc -> label, oc, n.Id
+                          | None -> ()
+                          for i, item in List.indexed spec.Menu do
+                              if not item.Disabled then
+                                  normalise (text item.Label), item.Action, sprintf "%s:menu:%d" n.Id i ]
+
+                    let projected =
+                        candidates
+                        |> List.choose (fun (itemLabel, act, targetId) ->
+                            match classifyAction ctx act with
+                            | CardAction.OpenUrl url -> Some(openUrl itemLabel url)
+                            | CardAction.Execute(verb, action) ->
+                                degrade (DegradationRule.ActionAsExecute(action, verb)) n.Id n
+                                Some(execute itemLabel verb targetId "none")
+                            | CardAction.NotProjectable _ -> None)
+
+                    match projected with
+                    | [] -> openLive n DegradationRule.OpenLive label
+                    | actions ->
+                        [ Piece.Element(
+                              jobj
+                                  [ "type", jstr "ActionSet"
+                                    "actions", jarr (actions |> List.map (fun a -> a :> JsonNode)) ]
+                          ) ]
             | NodeKind.Form spec ->
                 let submit = normalise (text spec.SubmitLabel)
 

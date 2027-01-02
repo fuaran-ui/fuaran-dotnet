@@ -117,7 +117,7 @@ let private authored: Node<obj> =
             "bump"
             { Defaults.button<obj> with
                 Label = TextSource.Literal "Click me"
-                OnClick = Action.SetState("clicks", Some(Fuaran.Core.JStr "clicked!"), None) }
+                OnClick = Some(Action.SetState("clicks", Some(Fuaran.Core.JStr "clicked!"), None)) }
 
     Fuaran.dashboard
         "root"

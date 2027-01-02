@@ -115,7 +115,7 @@ let private button id label action =
         (NodeKind.Button
             { Defaults.button<obj> with
                 Label = lit label
-                OnClick = action })
+                OnClick = Some(action) })
 
 let private link id label href =
     bare
@@ -387,7 +387,7 @@ let actions =
                       (NodeKind.Button
                           { Defaults.button<obj> with
                               Label = lit "Send"
-                              OnClick = Action.Invoke("send", [])
+                              OnClick = Some(Action.Invoke("send", []))
                               Disabled = Some(Binding.Static(Some true)) })
 
               let card, d = projectOk defaults (Render.mkContext BindingResolver.empty tree) tree

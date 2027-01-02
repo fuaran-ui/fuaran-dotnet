@@ -61,7 +61,7 @@ let private mkTreeNode (onClick: Action<obj>) : Node<obj> =
                 [ Fuaran.button
                       "set"
                       { Defaults.button<obj> with
-                          OnClick = onClick }
+                          OnClick = Some(onClick) }
                   boundMarkdown "count" "msg" "init" ] }
 
 let private mkTree (onClick: Action<obj>) : WireTree = WireTree.ofDecoded (mkTreeNode onClick)
@@ -245,7 +245,7 @@ let tests =
                                   [ Fuaran.button
                                         "set"
                                         { Defaults.button<obj> with
-                                            OnClick = Action.SetState("msg", Some(jv "x"), None) }
+                                            OnClick = Some(Action.SetState("msg", Some(jv "x"), None)) }
                                     chart ] }
                   )
 
@@ -670,7 +670,7 @@ let tests =
                   Fuaran.button
                       "set"
                       { Defaults.button<obj> with
-                          OnClick = Action.SetState("msg", Some(jv "x"), None) }
+                          OnClick = Some(Action.SetState("msg", Some(jv "x"), None)) }
                   :: [ for i in 1..400 -> Fuaran.markdown (sprintf "m%d" i) "x" ]
 
               let tree =
@@ -802,7 +802,7 @@ module private LiveBoard =
                           Fuaran.button
                               "set-target"
                               { Defaults.button<obj> with
-                                  OnClick = setTarget }
+                                  OnClick = Some(setTarget) }
                       for site in 0 .. sites - 1 do
                           yield
                               Fuaran.card
@@ -1211,7 +1211,7 @@ let private invokeTree: Node<obj> =
                 [ Fuaran.button
                       "set"
                       { Defaults.button<obj> with
-                          OnClick = Action.SetState("msg", Some(jv "x"), None) }
+                          OnClick = Some(Action.SetState("msg", Some(jv "x"), None)) }
                   { answer with
                       Kind =
                           NodeKind.Markdown(

@@ -66,12 +66,12 @@ let private view (model: Model) : TreeView<Msg> =
                       "sketch-keep"
                       { Defaults.button with
                           Label = TextSource.Literal "Keep the line on the pad"
-                          OnClick = Action.dispatch Keep }
+                          OnClick = Some(Action.dispatch Keep) }
                   Fuaran.button
                       "sketch-wipe"
                       { Defaults.button with
                           Label = TextSource.Literal "Wipe the pad"
-                          OnClick = Action.dispatch Wipe }
+                          OnClick = Some(Action.dispatch Wipe) }
                   lines ] }
     |> TreeView.create sources
 

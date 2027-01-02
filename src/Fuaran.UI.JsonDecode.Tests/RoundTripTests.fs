@@ -712,4 +712,64 @@ let behindReaderTests =
                                   "blanking RowKeyField under ParentKeyField is refused"
                           | Ok _ -> failtest "expected KindMismatch when blanking RowKeyField on a treegrid"
                       | _ -> failtest "expected DataGrid"
+                  | Error e -> failtestf "decode failed: %s at %s" e.Code e.Path)
+
+          testCase
+              "Phase 3341 (D118) — Button.menu split + pure action-menu round-trip, single-action byte identity, and limit/guard refusals"
+              (fun () ->
+                  let plainBytes = CanonicalJson.encodeNode Fixtures.button
+                  Expect.isFalse (plainBytes.Contains("\"menu\"")) "plain single-action Button omits menu"
+
+                  let bytes = CanonicalJson.encodeNode Fixtures.buttonSplitMenu
+                  Expect.stringContains bytes "\"menu\":[" "split/menu fixture emits menu"
+                  Expect.stringContains bytes "\"tone\":\"Critical\"" "Critical tone emitted"
+                  Expect.stringContains bytes "\"disabled\":true" "disabled item emitted"
+                  Expect.isFalse (bytes.Contains("\"disabled\":false")) "disabled=false omitted"
+                  Expect.isFalse (bytes.Contains("\"tone\":\"Default\"")) "Default tone omitted"
+
+                  match Fuaran.UI.Ops.JsonDecode.decodeNodeObj bytes with
+                  | Ok(n: Fuaran.UI.Types.Node<obj>) ->
+                      Expect.equal (CanonicalJson.encodeNode n) bytes "buttonSplitMenu round-trips byte-for-byte"
+
+                      // UpdateProp refuses clearing Menu on pure menu-more button when OnClick is None
+                      let clearMenuOp: TreeOp<obj> =
+                          match
+                              Fuaran.UI.Ops.JsonDecode.decodeOp
+                                  """{"$type":"UpdateProp","path":"Menu","target":"menu-more","value":[]}"""
+                          with
+                          | Ok op -> op
+                          | Error e -> failtestf "decodeOp failed: %s" e.Message
+
+                      match Fuaran.UI.Ops.Apply.apply clearMenuOp n with
+                      | Error err ->
+                          Expect.equal
+                              err.Code
+                              ApplyErrorCode.KindMismatch
+                              "clearing Menu when OnClick is None is refused"
+                      | Ok _ -> failtest "expected KindMismatch when clearing Menu on pure menu button"
+
+                      // UpdateProp refuses > 32 menu items with LimitExceeded
+                      let items33 =
+                          [ 1..33 ]
+                          |> List.map (fun i -> sprintf """{"action":{"$type":"Print"},"label":"Item %d"}""" i)
+                          |> String.concat ","
+
+                      let overLimitOp: TreeOp<obj> =
+                          match
+                              Fuaran.UI.Ops.JsonDecode.decodeOp (
+                                  sprintf
+                                      """{"$type":"UpdateProp","path":"Menu","target":"menu-more","value":[%s]}"""
+                                      items33
+                              )
+                          with
+                          | Ok op -> op
+                          | Error e -> failtestf "decodeOp overLimit failed: %s" e.Message
+
+                      match Fuaran.UI.Ops.Apply.apply overLimitOp n with
+                      | Error err ->
+                          Expect.equal
+                              err.Code
+                              ApplyErrorCode.LimitExceeded
+                              "UpdateProp Menu > 32 items returns LimitExceeded"
+                      | Ok _ -> failtest "expected LimitExceeded when setting 33 menu items"
                   | Error e -> failtestf "decode failed: %s at %s" e.Code e.Path) ]

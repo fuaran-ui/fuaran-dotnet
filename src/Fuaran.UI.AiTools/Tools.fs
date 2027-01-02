@@ -519,7 +519,14 @@ let private extractProps (kind: NodeKind<'Msg>) : PropEntry list =
           (match spec.Icon with
            | Some i -> valueEntry "Icon" i
            | None -> entry "Icon" None (Some "IconSource option"))
-          opaqueFn "OnClick" "Action<'Msg>" ]
+          (match spec.OnClick with
+           | Some _ -> opaqueFn "OnClick" "Action<'Msg> option"
+           | None -> entry "OnClick" None (Some "Action<'Msg> option"))
+          yield!
+              (if List.isEmpty spec.Menu then
+                   []
+               else
+                   [ entry "MenuCount" (Some(boxNN (List.length spec.Menu))) (Some "ButtonMenuItem list (count)") ]) ]
     | NodeKind.Toggle(spec) ->
         [ textEntry "Label" spec.Label
           valueEntry "Appearance" (string spec.Appearance)

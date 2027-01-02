@@ -424,22 +424,55 @@ module Operability =
         valueAffordances node label field.Affordance slot write clear
 
     let private buttonAffordances (mountId: string option) (name: string) (spec: ButtonSpec<'Msg>) =
-        let node = qualify mountId name
-        let label = labelOf name spec.Label
+        match spec.Disabled with
+        | Some(Binding.Static(Some true)) -> []
+        | _ ->
+            let node = qualify mountId name
+            let label = labelOf name spec.Label
 
-        let patterns =
-            spec.Affordance
-            |> Option.map (fun a -> authored a.Patterns)
-            |> Option.defaultValue []
+            let patterns =
+                spec.Affordance
+                |> Option.map (fun a -> authored a.Patterns)
+                |> Option.defaultValue []
 
-        let description = spec.Affordance |> Option.bind (fun a -> a.Description)
+            let description = spec.Affordance |> Option.bind (fun a -> a.Description)
 
-        let kind, defaults =
-            match spec.OnClick with
-            | Action.Navigate _ -> AffordanceKind.Navigate, [ "go to " + label; "open " + label ]
-            | _ -> AffordanceKind.Click, [ "click " + label; "press " + label ]
+            let primary =
+                match spec.OnClick with
+                | Some oc ->
+                    let kind, defaults =
+                        match oc with
+                        | Action.Navigate _ -> AffordanceKind.Navigate, [ "go to " + label; "open " + label ]
+                        | _ -> AffordanceKind.Click, [ "click " + label; "press " + label ]
 
-        [ make node kind label (defaults @ patterns) None description (fun _ -> Some spec.OnClick) ]
+                    [ make node kind label (defaults @ patterns) None description (fun _ -> Some oc) ]
+                | None -> []
+
+            let menuAffordances =
+                spec.Menu
+                |> List.indexed
+                |> List.choose (fun (idx, item) ->
+                    if item.Disabled then
+                        None
+                    else
+                        let itemLabel = labelOf (sprintf "%s.menu[%d]" name idx) item.Label
+
+                        let kind, defaults =
+                            match item.Action with
+                            | Action.Navigate _ ->
+                                AffordanceKind.Navigate, [ "go to " + itemLabel; "open " + itemLabel ]
+                            | _ -> AffordanceKind.Click, [ "click " + itemLabel; "press " + itemLabel ]
+
+                        let extra = if List.isEmpty primary && idx = 0 then patterns else []
+
+                        let baseAff =
+                            make node kind itemLabel (defaults @ extra) None description (fun _ -> Some item.Action)
+
+                        Some
+                            { baseAff with
+                                Id = sprintf "%s:menu:%d:%s" node idx (AffordanceKind.toWire kind) })
+
+            primary @ menuAffordances
 
     let private withdrawn (affordance: Affordance option) =
         affordance

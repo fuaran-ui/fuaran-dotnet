@@ -2257,23 +2257,159 @@ module InputPlan =
         (semanticAttrs: (string * string) list)
         : Plan<'E> =
         let label = BindingResolver.resolveTextSource sources spec.Label
+        let variantClass = Css.button (Css.buttonVariant style.Appearance style.Tone)
+        let isDisabled = resolvesTrue sources spec.Disabled
 
-        Plan.element
-            "button"
-            [ Prop.Attr("class", Css.button (Css.buttonVariant style.Appearance style.Tone))
-              match spec.Tooltip with
-              | Some t -> Prop.Attr("title", BindingResolver.resolveTextSource sources t)
-              | None -> ()
-              match spec.OnClick with
-              | Action.CommitLocal fieldId -> Prop.Attr("data-fuaran-commit", fieldId)
-              | _ -> ()
-              yield! Plan.attrs semanticAttrs
-              if resolvesTrue sources spec.Disabled then
-                  Prop.Flag "disabled"
-              Prop.Behaviour(Attach.ButtonClick, "") ]
-            (match spec.Icon with
-             | Some icon -> Content.Children [ DisplayPlan.iconHook Css.Class.ButtonIcon icon; Plan.TextNode label ]
-             | None -> Content.Text label)
+        let labelContent (iconOpt: string option) (text: string) =
+            match iconOpt with
+            | Some icon -> Content.Children [ DisplayPlan.iconHook Css.Class.ButtonIcon icon; Plan.TextNode text ]
+            | None -> Content.Text text
+
+        if List.isEmpty spec.Menu then
+            Plan.element
+                "button"
+                [ Prop.Attr("class", variantClass)
+                  match spec.Tooltip with
+                  | Some t -> Prop.Attr("title", BindingResolver.resolveTextSource sources t)
+                  | None -> ()
+                  match spec.OnClick with
+                  | Some(Action.CommitLocal fieldId) -> Prop.Attr("data-fuaran-commit", fieldId)
+                  | _ -> ()
+                  yield! Plan.attrs semanticAttrs
+                  if isDisabled then
+                      Prop.Flag "disabled"
+                  Prop.Behaviour(Attach.ButtonClick, "") ]
+                (labelContent spec.Icon label)
+        else
+            // Phase 3341 (D118; WIRE_FORMAT §3.6.54) — deterministic zero-JS `<details>`
+            // disclosure floor for pure action-menu buttons (`OnClick = None`) and split
+            // primary-plus-chevron buttons (`OnClick = Some _`).
+            let chevron =
+                Plan.element
+                    "span"
+                    [ Prop.Attr("class", Css.Class.ButtonMenuChevron)
+                      Prop.Attr("aria-hidden", "true") ]
+                    (Content.Text "\u25BE")
+
+            let menuItems =
+                [ for index, item in List.indexed spec.Menu ->
+                      let itemLabel = BindingResolver.resolveTextSource sources item.Label
+                      let itemDisabled = isDisabled || item.Disabled
+                      let itemClass = Css.buttonMenuItem (Css.menuItemToneSuffix item.Tone)
+
+                      Plan.element
+                          "button"
+                          [ Prop.Attr("class", itemClass)
+                            Prop.Attr("type", "button")
+                            Prop.Attr("role", "menuitem")
+                            Prop.Attr("data-menu-index", string index)
+                            match item.Action with
+                            | Action.CommitLocal fieldId -> Prop.Attr("data-fuaran-commit", fieldId)
+                            | _ -> ()
+                            if itemDisabled then
+                                Prop.Attr("aria-disabled", "true")
+                                Prop.Flag "disabled" ]
+                          (labelContent item.Icon itemLabel) ]
+
+            let menuList =
+                Plan.element
+                    "div"
+                    [ Prop.Attr("class", Css.Class.ButtonMenuList); Prop.Attr("role", "menu") ]
+                    (Content.Children menuItems)
+
+            match spec.OnClick with
+            | None ->
+                let menuContainerClass =
+                    if isDisabled then
+                        Css.Class.ButtonMenu + " " + Css.Class.ButtonMenuDisabled
+                    else
+                        Css.Class.ButtonMenu
+
+                let summaryChildren =
+                    match spec.Icon with
+                    | Some icon -> [ DisplayPlan.iconHook Css.Class.ButtonIcon icon; Plan.TextNode label; chevron ]
+                    | None -> [ Plan.TextNode label; chevron ]
+
+                let summary =
+                    Plan.element
+                        "summary"
+                        [ Prop.Attr("class", variantClass + " " + Css.Class.ButtonMenuTrigger)
+                          match spec.Tooltip with
+                          | Some t -> Prop.Attr("title", BindingResolver.resolveTextSource sources t)
+                          | None -> ()
+                          yield! Plan.attrs semanticAttrs
+                          if isDisabled then
+                              Prop.Attr("aria-disabled", "true")
+                              Prop.Attr("tabindex", "-1") ]
+                        (Content.Children summaryChildren)
+
+                Plan.element
+                    "details"
+                    [ Prop.Attr("class", menuContainerClass)
+                      if isDisabled then
+                          Prop.Attr("aria-disabled", "true") ]
+                    (Content.Children [ summary; menuList ])
+            | Some primaryAction ->
+                let splitClass =
+                    if isDisabled then
+                        Css.Class.ButtonSplit + " " + Css.Class.ButtonMenuDisabled
+                    else
+                        Css.Class.ButtonSplit
+
+                let primaryBtn =
+                    Plan.element
+                        "button"
+                        [ Prop.Attr("class", variantClass + " " + Css.Class.ButtonSplitPrimary)
+                          Prop.Attr("type", "button")
+                          match spec.Tooltip with
+                          | Some t -> Prop.Attr("title", BindingResolver.resolveTextSource sources t)
+                          | None -> ()
+                          match primaryAction with
+                          | Action.CommitLocal fieldId -> Prop.Attr("data-fuaran-commit", fieldId)
+                          | _ -> ()
+                          yield! Plan.attrs semanticAttrs
+                          if isDisabled then
+                              Prop.Flag "disabled" ]
+                        (labelContent spec.Icon label)
+
+                let moreLabel =
+                    if label.Trim() = "" then
+                        "More actions"
+                    else
+                        "More actions for " + label
+
+                let chevronSummary =
+                    Plan.element
+                        "summary"
+                        [ Prop.Attr(
+                              "class",
+                              variantClass
+                              + " "
+                              + Css.Class.ButtonMenuTrigger
+                              + " "
+                              + Css.Class.ButtonSplitTrigger
+                          )
+                          Prop.Attr("aria-label", moreLabel)
+                          if isDisabled then
+                              Prop.Attr("aria-disabled", "true")
+                              Prop.Attr("tabindex", "-1") ]
+                        (Content.Children [ chevron ])
+
+                let disclosure =
+                    Plan.element
+                        "details"
+                        [ Prop.Attr("class", Css.Class.ButtonMenu)
+                          if isDisabled then
+                              Prop.Attr("aria-disabled", "true") ]
+                        (Content.Children [ chevronSummary; menuList ])
+
+                Plan.element
+                    "div"
+                    [ Prop.Attr("class", splitClass)
+                      Prop.Attr("role", "group")
+                      if isDisabled then
+                          Prop.Attr("aria-disabled", "true") ]
+                    (Content.Children [ primaryBtn; disclosure ])
 
     /// Phase 2571 — a `Select`'s options under its `groups` (WIRE_FORMAT
     /// §3.6.30): one `<optgroup label>` per group in list order, holding the

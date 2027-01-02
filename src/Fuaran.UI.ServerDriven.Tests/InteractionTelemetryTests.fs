@@ -36,7 +36,7 @@ let private view (m: Model) : Node<Msg> =
                 [ Fuaran.button
                       "inc"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Inc }
+                          OnClick = Some(Action.Dispatch Inc) }
                   Fuaran.markdown "count" (string m) ] }
 
 let private stubRender (n: Node<Msg>) : string =

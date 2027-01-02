@@ -896,13 +896,41 @@ let private genFilters: Gen<FilterSpec<obj> list> =
                   )) ]
     }
 
+let private genNonBlankString: Gen<string> =
+    Gen.map (fun s -> if String.IsNullOrWhiteSpace s then "item" else s) genNonEmptyString
+
+let private genButtonMenuItem: Gen<ButtonMenuItem<obj>> =
+    gen {
+        let! label = genNonBlankString
+        let! action = genAction
+        let! icon = genOption genNonBlankString
+        let! disabled = genBool
+        let! tone = genTone
+
+        return
+            { Defaults.buttonMenuItem with
+                Action = action
+                Disabled = disabled
+                Icon = icon
+                Label = TextSource.Literal label
+                Tone = tone }
+    }
+
 let private genButtonSpec: Gen<ButtonSpec<obj>> =
     gen {
         let! label = genTextSource
-        let! onClick = genAction
+        let! mode = Gen.elements [ 0; 1; 2 ]
+        let! act = genAction
+        let! menuItems = Gen.listOfLength 2 genButtonMenuItem
         let! icon = genOption genNonEmptyString
         let! tooltip = genOption genTextSource
         let! disabled = genOption genBindingBool
+
+        let onClick, menu =
+            match mode with
+            | 0 -> Some act, []
+            | 1 -> Some act, menuItems
+            | _ -> None, menuItems
 
         return
             { Defaults.button with
@@ -910,7 +938,8 @@ let private genButtonSpec: Gen<ButtonSpec<obj>> =
                 OnClick = onClick
                 Icon = icon
                 Tooltip = tooltip
-                Disabled = disabled }
+                Disabled = disabled
+                Menu = menu }
     }
 
 let private genFileUploadSpec: Gen<FileUploadSpec<obj>> =

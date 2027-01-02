@@ -47,12 +47,12 @@ let private view (m: Model) : Node<Msg> =
                 [ Fuaran.button
                       "inc"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Inc }
+                          OnClick = Some(Action.Dispatch Inc) }
                   Fuaran.markdown "count" (string m)
                   Fuaran.button
                       "nav"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self) } ] }
+                          OnClick = Some(Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self)) } ] }
 
 let private stubRender (n: Node<Msg>) : string =
     let s = n.Id
@@ -216,15 +216,15 @@ let private pageView (m: PageModel) : Node<PageMsg> =
                 [ Fuaran.button
                       "pick-day"
                       { Defaults.button<PageMsg> with
-                          OnClick = Action.SetState("day", Some(Fuaran.Core.JStr "d2"), None) }
+                          OnClick = Some(Action.SetState("day", Some(Fuaran.Core.JStr "d2"), None)) }
                   Fuaran.button
                       "pick-site"
                       { Defaults.button<PageMsg> with
-                          OnClick = Action.SetState("site", Some(Fuaran.Core.JStr "s2"), None) }
+                          OnClick = Some(Action.SetState("site", Some(Fuaran.Core.JStr "s2"), None)) }
                   Fuaran.button
                       "pick-other"
                       { Defaults.button<PageMsg> with
-                          OnClick = Action.SetState("unrelated", Some(Fuaran.Core.JStr "x"), None) }
+                          OnClick = Some(Action.SetState("unrelated", Some(Fuaran.Core.JStr "x"), None)) }
                   Fuaran.filters
                       "chips"
                       [ { Defaults.filter with
@@ -695,7 +695,7 @@ let reResolutionAsyncTests =
                               [ Fuaran.button
                                     "gated-btn"
                                     { Defaults.button<Msg> with
-                                        OnClick = Action.Dispatch Inc
+                                        OnClick = Some(Action.Dispatch Inc)
                                         Disabled = Some(Binding.Static(Some(not isAvailable))) }
                                 Fuaran.disclosure
                                     "gated-disc"
@@ -706,7 +706,7 @@ let reResolutionAsyncTests =
                                             [ Fuaran.button
                                                   "disc-btn"
                                                   { Defaults.button<Msg> with
-                                                      OnClick = Action.Dispatch Inc } ] } ] }
+                                                      OnClick = Some(Action.Dispatch Inc) } ] } ] }
 
               let updateGated (msg: Msg) (avail: bool) =
                   match msg with

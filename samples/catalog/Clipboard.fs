@@ -51,11 +51,13 @@ let private copyButton: Node<Msg> =
         { Defaults.button<Msg> with
             Label = TextSource.Literal "Copy 'Hello from Fuaran'"
             OnClick =
-                Action.Chain
-                    // Phase 1126 — the payload is a `TextSource`; a literal
-                    // string wraps in `TextSource.Literal`.
-                    [ Action.WriteToClipboard(TextSource.Literal clipboardPayload)
-                      Action.dispatch (CopiedSentinel clipboardPayload) ] }
+                Some(
+                    Action.Chain
+                        // Phase 1126 — the payload is a `TextSource`; a literal
+                        // string wraps in `TextSource.Literal`.
+                        [ Action.WriteToClipboard(TextSource.Literal clipboardPayload)
+                          Action.dispatch (CopiedSentinel clipboardPayload) ]
+                ) }
 
 let view (model: Model) (dispatch: Msg -> unit) : ReactElement =
     let render =

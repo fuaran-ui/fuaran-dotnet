@@ -146,7 +146,7 @@ let private dispatchingButton: Node<obj> =
         NodeKind.Button
             { Defaults.button with
                 Label = TextSource.Literal "Go"
-                OnClick = Action.Dispatch(box "law-payload") }
+                OnClick = Some(Action.Dispatch(box "law-payload")) }
       State = None
       Style = None
       Accessibility = None
@@ -251,7 +251,7 @@ let tests =
                               NodeKind.Button
                                   { Defaults.button with
                                       Label = TextSource.Literal "Again"
-                                      OnClick = Action.Dispatch(box "law-payload-2") } }
+                                      OnClick = Some(Action.Dispatch(box "law-payload-2")) } }
                   )
 
               let batch = TreeOp.Batch [ insertingOp; TreeOp.RemoveNode(NodeId "x"); second ]
@@ -292,7 +292,7 @@ let tests =
                   match child.Kind with
                   | NodeKind.Button spec ->
                       match spec.OnClick with
-                      | Action.Dispatch msg ->
+                      | Some(Action.Dispatch msg) ->
                           Expect.equal msg (Relabelled "law-payload") "the host's own message reached the tree"
                       | other -> failtestf "expected the Dispatch to survive the map, got %A" other
                   | other -> failtestf "expected a Button, got %A" other

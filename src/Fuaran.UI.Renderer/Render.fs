@@ -892,7 +892,7 @@ let rec private renderKind
     | NodeKind.Toast spec -> RenderLayout.renderToast ctx style spec
     | NodeKind.CodeBlock spec -> RenderDocument.renderCodeBlock spec
     | NodeKind.Math spec -> RenderDocument.renderMath spec
-    | NodeKind.Button spec -> RenderControls.renderButton ctx style spec semanticAttrs
+    | NodeKind.Button spec -> RenderControls.renderButton ctx parentNodeId style spec semanticAttrs
     | NodeKind.Toggle spec -> RenderControls.renderToggle ctx spec
     | NodeKind.Select spec -> RenderControls.renderSelect ctx spec
     | NodeKind.Form spec -> RenderControls.renderForm renderChild ctx parentNodeId spec

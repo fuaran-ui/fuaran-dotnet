@@ -492,7 +492,7 @@ let tests =
                                 "b"
                                 { Defaults.button with
                                     Label = lit "Apply"
-                                    OnClick = Action.CommitLocal "q" }
+                                    OnClick = Some(Action.CommitLocal "q") }
                         )
 
                     Expect.isTrue (contains "data-fuaran-commit=\"q\"" html) html
@@ -503,7 +503,7 @@ let tests =
                                 "b"
                                 { Defaults.button with
                                     Label = lit "Go"
-                                    OnClick = Action.SetState("k", Some(Fuaran.Core.JStr "v"), None) }
+                                    OnClick = Some(Action.SetState("k", Some(Fuaran.Core.JStr "v"), None)) }
                         )
 
                     Expect.isFalse (contains "unwired" unwired) unwired
@@ -605,4 +605,61 @@ let tests =
 
                     Expect.isFalse (contains " key=" html) html
                     Expect.isTrue (contains "fuaran-rating-star" html) html
+                }
+                test
+                    "Phase 3341 (D118) — single-action Button omits menu wrapper; split and pure menu Button serve deterministic <details>" {
+                    let plainHtml =
+                        Render.renderStatic (
+                            Fuaran.button
+                                "b-plain"
+                                { Defaults.button with
+                                    Label = lit "Save"
+                                    OnClick = Some(Action.Print) }
+                        )
+
+                    Expect.isFalse (contains "<details" plainHtml) "plain button renders no <details>"
+
+                    Expect.isTrue
+                        (contains
+                            "<button class=\"fuaran-button fuaran-button-secondary\" role=\"button\">Save</button>"
+                            plainHtml)
+                        plainHtml
+
+                    let splitHtml =
+                        Render.renderStatic (
+                            Fuaran.splitButton
+                                "b-split"
+                                "Run"
+                                Action.Print
+                                [ ButtonMenuItem.create "Schedule" Action.Print |> ButtonMenuItem.withIcon "clock"
+                                  ButtonMenuItem.create "Export" Action.Print |> ButtonMenuItem.withDisabled true
+                                  ButtonMenuItem.create "Delete" Action.Print
+                                  |> ButtonMenuItem.withTone ToneVariant.Critical ]
+                            |> Node.withTone ToneVariant.Brand
+                            |> Node.withAppearance Appearance.Solid
+                        )
+
+                    Expect.isTrue (contains "class=\"fuaran-button-split\" role=\"group\"" splitHtml) splitHtml
+
+                    Expect.isTrue (contains "fuaran-button-split-primary" splitHtml) splitHtml
+                    Expect.isTrue (contains "<details class=\"fuaran-button-menu\">" splitHtml) splitHtml
+                    Expect.isTrue (contains "aria-label=\"More actions for Run\"" splitHtml) splitHtml
+                    Expect.isTrue (contains "role=\"menu\"" splitHtml) splitHtml
+                    Expect.isTrue (contains "role=\"menuitem\"" splitHtml) splitHtml
+                    Expect.isTrue (contains "fuaran-button-menu-item-critical" splitHtml) splitHtml
+                    Expect.isTrue (contains "aria-disabled=\"true\"" splitHtml) splitHtml
+
+                    let disabledMenuHtml =
+                        Render.renderStatic (
+                            Fuaran.button
+                                "b-locked"
+                                { Defaults.button with
+                                    Label = lit "Locked"
+                                    OnClick = None
+                                    Disabled = Some(Binding.Static(Some true))
+                                    Menu = [ ButtonMenuItem.create "Reset" Action.Print ] }
+                        )
+
+                    Expect.isTrue (contains "fuaran-button-menu-disabled" disabledMenuHtml) disabledMenuHtml
+                    Expect.isTrue (contains "tabindex=\"-1\"" disabledMenuHtml) disabledMenuHtml
                 } ] ]

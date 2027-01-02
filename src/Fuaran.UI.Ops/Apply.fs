@@ -511,9 +511,16 @@ let private inProcess<'T> (why: string) (v: obj) : Result<'T, string> =
 /// The coercer refuses with its typed `DecodeError` (Phase 2065); the apply
 /// engine keeps only its `Message`, because the `KindMismatch` it re-frames into
 /// is an `ApplyError` whose §4d envelope has no slot for a decode code.
+let private limitPrefix = "LIMIT_EXCEEDED:"
+
 let private coerceField (coerce: obj -> Result<'T, JsonDecode.DecodeError>) (v: obj) : Result<'T, string> =
     match coerce v with
     | Ok t -> Ok t
+    | Error e when
+        e.Code = JsonDecode.DecodeErrorCode.toString JsonDecode.DecodeErrorCode.LIMIT_EXCEEDED
+        && JsonDecode.Coerce.readsAsWire v
+        ->
+        Error(limitPrefix + e.Message)
     | Error e when JsonDecode.Coerce.readsAsWire v -> Error e.Message
     | Error e -> inProcess<'T> e.Message v
 
@@ -2671,6 +2678,8 @@ let rec private applyOneState
                         | _ ->
                             match UpdatePropReach.write reader field v targetNode.Kind with
                             | Some(Ok newKind) -> Updated newKind
+                            | Some(Error detail) when detail.StartsWith(limitPrefix, System.StringComparison.Ordinal) ->
+                                OverLimit(detail.Substring(limitPrefix.Length))
                             | Some(Error detail) -> TypeMismatch detail
                             | None -> dispatchUpdateField field v targetNode.Kind
 

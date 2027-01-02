@@ -661,7 +661,7 @@ let decodeAction (value: JVal) : Result<Action<obj>, WireRefusal> =
         ProgramWire.refuse RefusalClass.MalformedReferencedValue ("the action does not decode: " + string err.Code)
     | Ok node ->
         match node.Kind with
-        | NodeKind.Button spec -> Ok spec.OnClick
+        | NodeKind.Button { OnClick = Some oc } -> Ok oc
         | _ -> ProgramWire.refuse RefusalClass.MalformedReferencedValue "the action carrier did not decode as expected"
 
 // ─── the tree: walk and dispatch members ───────────────────────────────────
@@ -805,7 +805,12 @@ let resolveOwnFields (sources: BindingSources) (node: Node<obj>) : Node<obj> =
                 { s with
                     Label = resolveText sources s.Label
                     Tooltip = resolveTextOpt sources s.Tooltip
-                    Disabled = substBOpt sources s.Disabled }
+                    Disabled = substBOpt sources s.Disabled
+                    Menu =
+                        s.Menu
+                        |> List.map (fun m ->
+                            { m with
+                                Label = resolveText sources m.Label }) }
         | NodeKind.Toggle s ->
             NodeKind.Toggle
                 { s with
@@ -950,7 +955,9 @@ let handlers (node: Node<obj>) : (string * Action<obj>) list =
         | BoxKey.End -> "End"
 
     match node.Kind with
-    | NodeKind.Button spec -> [ "click", spec.OnClick ]
+    | NodeKind.Button spec ->
+        (spec.OnClick |> Option.map (fun a -> "click", a) |> Option.toList)
+        @ (spec.Menu |> List.mapi (fun i m -> sprintf "menu:%d" i, m.Action))
     | NodeKind.Form spec -> [ "submit", spec.OnSubmit ]
     | NodeKind.Modal spec -> spec.OnDismiss |> Option.map (fun a -> "dismiss", a) |> Option.toList
     | NodeKind.Callout spec -> spec.OnDismiss |> Option.map (fun a -> "dismiss", a) |> Option.toList

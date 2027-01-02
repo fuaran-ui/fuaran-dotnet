@@ -52,7 +52,7 @@ let private tree: Node<Msg> =
                 [ Fuaran.button
                       "btn"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Clicked }
+                          OnClick = Some(Action.Dispatch Clicked) }
                   Fuaran.select
                       "sel"
                       { Defaults.select<Msg> with
@@ -602,7 +602,7 @@ let tests =
                   Fuaran.button
                       "btn-d"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Clicked
+                          OnClick = Some(Action.Dispatch Clicked)
                           Disabled = Some disabledBinding }
 
               match validate allow (mkBtn (Binding.Static(Some true))) (ev "btn-d" "click" []) with
@@ -719,7 +719,7 @@ let tests =
                   Fuaran.button
                       "inner-disc"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Clicked }
+                          OnClick = Some(Action.Dispatch Clicked) }
 
               let closedDisc =
                   Fuaran.disclosure
@@ -781,19 +781,19 @@ let tests =
                   Fuaran.button
                       "sw-a"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Clicked }
+                          OnClick = Some(Action.Dispatch Clicked) }
 
               let btnB =
                   Fuaran.button
                       "sw-b"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Submitted }
+                          OnClick = Some(Action.Dispatch Submitted) }
 
               let btnDef =
                   Fuaran.button
                       "sw-def"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch(TabChosen 0) }
+                          OnClick = Some(Action.Dispatch(TabChosen 0)) }
 
               let swNode =
                   Fuaran.``switch``
@@ -875,13 +875,13 @@ let tests =
                   Fuaran.button
                       "tab-btn-0"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Clicked }
+                          OnClick = Some(Action.Dispatch Clicked) }
 
               let btn1 =
                   Fuaran.button
                       "tab-btn-1"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Submitted }
+                          OnClick = Some(Action.Dispatch Submitted) }
 
               let tabsNode =
                   Fuaran.tabs
@@ -1014,7 +1014,7 @@ let tests =
                   { Fuaran.button
                         "hd-btn"
                         { Defaults.button<Msg> with
-                            OnClick = Action.Dispatch Clicked
+                            OnClick = Some(Action.Dispatch Clicked)
                             Disabled = Some(Binding.Static(Some true)) } with
                       Visible = Some(Binding.Static(Some false)) }
 
@@ -1029,7 +1029,7 @@ let tests =
                   Fuaran.button
                       "d-btn"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Clicked
+                          OnClick = Some(Action.Dispatch Clicked)
                           Disabled = Some(Binding.Static(Some true)) }
 
               match validate deny disabledBtn (ev "d-btn" "change" []) with
@@ -1043,4 +1043,42 @@ let tests =
 
               Expect.stringContains text "d-btn" "describe carries node id"
               Expect.stringContains text "disabled" "describe carries reason detail"
+          }
+
+          test
+              "Phase 3341 (D118): Button.menu menuIndex resolves enabled items through CanDispatch and refuses disabled items and bare click on pure menu button" {
+              let pureMenuTree =
+                  Fuaran.menuButton
+                      "menu-btn"
+                      "More"
+                      [ ButtonMenuItem.create "Run" (Action.Dispatch Clicked)
+                        ButtonMenuItem.create "Locked" (Action.Dispatch Submitted)
+                        |> ButtonMenuItem.withDisabled true ]
+
+              // Bare click without menuIndex on pure menu button (OnClick = None) is rejected
+              match validate allow pureMenuTree (ev "menu-btn" "click" []) with
+              | Error(RejectReason.PayloadOutOfBounds("menu-btn", _)) -> ()
+              | other -> failtestf "expected PayloadOutOfBounds on pure menu button without menuIndex, got %A" other
+
+              // Enabled menu item resolves through CanDispatch
+              expectDispatch
+                  (validate allow pureMenuTree (ev "menu-btn" "click" [ "menuIndex", LiveValue.Num 0.0 ]))
+                  Clicked
+                  "menuIndex=0 dispatches first menu item"
+
+              // Policy gate refuses menu item when CanDispatch denies
+              match validate deny pureMenuTree (ev "menu-btn" "click" [ "menuIndex", LiveValue.Num 0.0 ]) with
+              | Error(RejectReason.DispatchDenied("menu-btn", _)) -> ()
+              | other -> failtestf "expected DispatchDenied when CanDispatch refuses menu item, got %A" other
+
+              // Disabled menu item is rejected with NodeUnavailable before policy
+              match validate allow pureMenuTree (ev "menu-btn" "click" [ "menuIndex", LiveValue.Num 1.0 ]) with
+              | Error(RejectReason.NodeUnavailable("menu-btn", detail)) ->
+                  Expect.stringContains detail "disabled" "disabled menu item rejected with NodeUnavailable"
+              | other -> failtestf "expected NodeUnavailable on disabled menu item, got %A" other
+
+              // Out-of-bounds menuIndex is rejected with PayloadOutOfBounds
+              match validate allow pureMenuTree (ev "menu-btn" "click" [ "menuIndex", LiveValue.Num 5.0 ]) with
+              | Error(RejectReason.PayloadOutOfBounds("menu-btn", _)) -> ()
+              | other -> failtestf "expected PayloadOutOfBounds on out-of-range menuIndex, got %A" other
           } ]

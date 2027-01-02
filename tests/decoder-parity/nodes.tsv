@@ -38,6 +38,7 @@ btn-read-workbook	ok 2dddb7e7aac0cc92 228	steps=13 units=228 nesting=3 parses=1	
 button-plain-compact-1	ok 282abfd99631677a 188	steps=11 units=188 nesting=3 parses=1	ok 282abfd99631677a 188	recovered=	refused=	ok 282abfd99631677a 188
 button-print	ok 99e26ada907ea4d2 189	steps=14 units=189 nesting=5 parses=1	ok 99e26ada907ea4d2 189	recovered=	refused=	ok 99e26ada907ea4d2 189
 button-setstate-valuefrom	ok 641fe4fba76f5342 206	steps=12 units=206 nesting=4 parses=1	ok 641fe4fba76f5342 206	recovered=	refused=	ok 641fe4fba76f5342 206
+button-split-menu-1	ok ae7a581c5f348c86 1183	steps=81 units=1183 nesting=8 parses=1	ok ae7a581c5f348c86 1183	recovered=	refused=	ok ae7a581c5f348c86 1183
 call-into	ok 3eebff79db1431c5 911	steps=62 units=911 nesting=7 parses=1	ok 3eebff79db1431c5 911	recovered=	refused=	ok 3eebff79db1431c5 911
 callout-1	ok 039e0ebe99a1f285 158	steps=10 units=158 nesting=2 parses=1	ok 039e0ebe99a1f285 158	recovered=	refused=	ok 039e0ebe99a1f285 158
 callout-on-dismiss-1	ok 0f1ad7adf4baf91e 198	steps=12 units=198 nesting=3 parses=1	ok 0f1ad7adf4baf91e 198	recovered=	refused=	ok 0f1ad7adf4baf91e 198

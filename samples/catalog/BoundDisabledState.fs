@@ -112,12 +112,12 @@ let private togglePane: Node<Msg> =
                       "set-busy"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Start (disable all)"
-                          OnClick = Action.setState busyKey (JBool true) }
+                          OnClick = Some(Action.setState busyKey (JBool true)) }
                   Fuaran.primaryButton
                       "clear-busy"
                       { Defaults.button<Msg> with
                           Label = TextSource.Literal "Finish (enable all)"
-                          OnClick = Action.setState busyKey (JBool false) } ] }
+                          OnClick = Some(Action.setState busyKey (JBool false)) } ] }
 
 let view (_model: Model) (dispatch: Msg -> unit) : ReactElement =
     // Toggle context: a real BrowserRuntime so SetState writes the store.

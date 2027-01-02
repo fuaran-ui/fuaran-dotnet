@@ -59,7 +59,7 @@ let private treeNode (onClick: Action<obj>) : Node<obj> =
                       "call"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "call"
-                          OnClick = onClick }
+                          OnClick = Some(onClick) }
                   boundMarkdown "readout" "status" "init" ] }
 
 let private wire (onClick: Action<obj>) : WireTree = WireTree.ofDecoded (treeNode onClick)

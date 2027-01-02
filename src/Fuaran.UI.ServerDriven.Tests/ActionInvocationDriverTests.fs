@@ -51,17 +51,22 @@ let private view (m: Model) : Node<Msg> =
                 [ Fuaran.button
                       "inc"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Dispatch Inc }
+                          OnClick = Some(Action.Dispatch Inc) }
                   Fuaran.markdown "count" (string m)
                   Fuaran.button
                       "chain"
                       { Defaults.button<Msg> with
-                          OnClick = Action.Chain [ Action.Dispatch Inc; Action.Dispatch Inc ] }
+                          OnClick = Some(Action.Chain [ Action.Dispatch Inc; Action.Dispatch Inc ]) }
                   Fuaran.button
                       "nav"
                       { Defaults.button<Msg> with
                           OnClick =
-                              Action.Navigate(TextSource.Literal "/next?email=user@example.com", NavigateTarget.Self) } ] }
+                              Some(
+                                  Action.Navigate(
+                                      TextSource.Literal "/next?email=user@example.com",
+                                      NavigateTarget.Self
+                                  )
+                              ) } ] }
 
 let private stubRender (n: Node<Msg>) : string = $"<f id='{n.Id}'/>"
 

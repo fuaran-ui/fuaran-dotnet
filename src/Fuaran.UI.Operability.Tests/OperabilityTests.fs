@@ -269,3 +269,56 @@ let optionGroups =
                   Outcome.NotResolved
                   "a group label is never an alias"
           } ]
+
+[<Tests>]
+let buttonMenuOperability =
+    testList
+        "Phase 3341 (D118) — Button.menu operability affordances"
+        [ test "split button derives primary :press plus enabled :menu:i affordances and skips disabled items" {
+              let split =
+                  Fuaran.splitButton
+                      "run"
+                      "Run report"
+                      Action.Print
+                      [ ButtonMenuItem.create "Schedule daily" Action.Print
+                        ButtonMenuItem.create "Export snapshot" Action.Print
+                        |> ButtonMenuItem.withDisabled true
+                        ButtonMenuItem.create "Delete draft" Action.Print
+                        |> ButtonMenuItem.withTone ToneVariant.Critical ]
+
+              let ids = Operability.derive None split |> List.map (fun a -> a.Id)
+
+              Expect.equal
+                  ids
+                  [ "run:click"; "run:menu:0:click"; "run:menu:2:click" ]
+                  "enabled menu items get stable 0-based :menu:i:click ids"
+          }
+
+          test "pure action-menu button omits primary :click, and disabled parent button derives no affordances" {
+              let pureMenu =
+                  Fuaran.menuButton
+                      "more"
+                      "More actions"
+                      [ ButtonMenuItem.create "Duplicate" Action.Print
+                        ButtonMenuItem.create "Archive" Action.Print ]
+
+              let ids = Operability.derive None pureMenu |> List.map (fun a -> a.Id)
+
+              Expect.equal
+                  ids
+                  [ "more:menu:0:click"; "more:menu:1:click" ]
+                  "pure menu button derives only :menu:i:click"
+
+              let disabledParent =
+                  Fuaran.button
+                      "locked"
+                      { Defaults.button with
+                          Label = TextSource.Literal "Locked"
+                          OnClick = None
+                          Disabled = Some(Binding.Static(Some true))
+                          Menu = [ ButtonMenuItem.create "Reset" Action.Print ] }
+
+              Expect.isEmpty
+                  (Operability.derive None disabledParent)
+                  "disabled parent button suppresses all menu affordances"
+          } ]

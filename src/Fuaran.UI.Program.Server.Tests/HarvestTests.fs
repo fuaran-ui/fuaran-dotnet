@@ -53,7 +53,7 @@ let private treeCalling (target: string) : Node<obj> =
                       "call"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "call"
-                          OnClick = Action.Call(target, None, None) } ] }
+                          OnClick = Some(Action.Call(target, None, None)) } ] }
 
 /// A handler reaching two host functions and a channel — enough arms that an
 /// ordering defect anywhere in the encoder would show.

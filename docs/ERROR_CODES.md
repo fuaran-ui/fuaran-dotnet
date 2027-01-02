@@ -1568,6 +1568,14 @@ pipeline projection '{projection}' declares {steps} steps, over the limit of {ma
 grid '{nodeId}' declares invalid treegrid {field}: {problem} (Phase 3340, D117)
 ```
 
+#### `FUARAN227` — Error
+
+`ButtonMenuInvalid` (Phase 3341)
+
+```text
+button '{nodeId}' declares invalid action menu: {problem} (Phase 3341, D118)
+```
+
 <!-- END GENERATED: PreEmitValidate.DefectCodes.toMarkdown -->
 
 ---

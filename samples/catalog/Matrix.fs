@@ -190,7 +190,7 @@ let private demoButton (tone, weight, emphasis) : Node<unit> =
         (idFor "button" tone weight emphasis)
         { Defaults.button<unit> with
             Label = TextSource.Bound(Binding.I18n("catalog.button.label", None))
-            OnClick = Action.Chain [] }
+            OnClick = Some(Action.Chain []) }
 
 let private demoSelect (tone, weight, emphasis) : Node<unit> =
     Fuaran.select

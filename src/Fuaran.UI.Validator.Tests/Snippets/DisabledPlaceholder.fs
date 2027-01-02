@@ -10,5 +10,5 @@ let build () : Node<Msg> =
         "btn-reload"
         { Defaults.button<Msg> with
             Label = TextSource.Literal "Reload"
-            OnClick = Action.dispatch Reload
+            OnClick = Some(Action.dispatch Reload)
             Disabled = Some(Binding.Static(Some true)) }

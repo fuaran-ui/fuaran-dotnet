@@ -369,7 +369,11 @@ let private nodeFindings (found: ResizeArray<InertAffordance>) (n: Node<'Msg>) :
     | NodeKind.Map s when s.OnMarkerClick.IsSome -> finding found id "MapSpec.onMarkerClick" None
     | NodeKind.Mount s when s.OnBubble.IsSome -> finding found id "MountSpec.onBubble" None
     | NodeKind.DataGrid g -> g.Columns |> List.iter (columnFindings found id)
-    | NodeKind.Button b -> actionFindings found id b.OnClick
+    | NodeKind.Button b ->
+        b.OnClick |> Option.iter (actionFindings found id)
+
+        for item in b.Menu do
+            actionFindings found id item.Action
     | NodeKind.Form f -> actionFindings found id f.OnSubmit
     | NodeKind.Modal m -> m.OnDismiss |> Option.iter (actionFindings found id)
     | NodeKind.Box b ->

@@ -96,8 +96,9 @@ module PropSlot =
         | NodeKind.Text spec, "Text" -> Some(PropSlot.Text spec.Text)
         | NodeKind.Badge spec, "Label" -> Some(PropSlot.Text spec.Label)
         // A declared affordance stamps annotations read off the button's own
-        // fields, and an icon makes the label one child of two.
-        | NodeKind.Button spec, "Label" when spec.Icon.IsNone && spec.Affordance.IsNone ->
+        // fields, an icon makes the label one child of two, and a non-empty menu
+        // renders `<details>` / split-button DOM.
+        | NodeKind.Button spec, "Label" when spec.Icon.IsNone && spec.Affordance.IsNone && List.isEmpty spec.Menu ->
             Some(PropSlot.Text spec.Label)
         | NodeKind.Icon _, "Icon" -> Some(PropSlot.Attrs [ "data-icon" ])
         | NodeKind.Icon _, "Size" -> Some(PropSlot.Attrs [ "class" ])
@@ -223,7 +224,7 @@ let private styleBodyPatches (before: Node<'Msg>) (after: Node<'Msg>) : DomPatch
     | NodeKind.Button spec ->
         if s1.Appearance = s2.Appearance && s1.Tone = s2.Tone then
             Some []
-        elif spec.Affordance.IsNone then
+        elif spec.Affordance.IsNone && List.isEmpty spec.Menu then
             changedBodyClassPatches before after
         else
             None

@@ -41,7 +41,7 @@ let private treeCalling (target: string) : Node<obj> =
                       "call"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "call"
-                          OnClick = Action.Call(target, None, None) } ] }
+                          OnClick = Some(Action.Call(target, None, None)) } ] }
 
 let private registrationOf (stages: HandlerStage list) : Map<string, Handler> =
     Map.ofList [ endpoint, { Name = "work"; Stages = stages } ]

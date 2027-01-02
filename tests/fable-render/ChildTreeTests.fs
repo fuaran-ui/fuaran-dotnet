@@ -123,12 +123,12 @@ let private counterTree (count: int) : Node<CounterMsg> =
                       "inc"
                       { Defaults.button with
                           Label = TextSource.Literal "Increment"
-                          OnClick = Action.dispatch Inc }
+                          OnClick = Some(Action.dispatch Inc) }
                   Fuaran.button
                       "go"
                       { Defaults.button with
                           Label = TextSource.Literal "Go"
-                          OnClick = Action.navigate "/child-route" }
+                          OnClick = Some(Action.navigate "/child-route") }
                   Fuaran.form
                       "child-form"
                       { Defaults.form with
@@ -314,7 +314,7 @@ let private foreignTree: Node<obj> =
         "foreign-go"
         { Defaults.button with
             Label = TextSource.Literal "Foreign go"
-            OnClick = Action.navigate "/foreign-route" }
+            OnClick = Some(Action.navigate "/foreign-route") }
 
 /// A host page drawn with `Render.renderStateReactiveWith` under `runtime`: one mount of scope `scopeId`, whose
 /// bubble is `onBubble`.
@@ -560,12 +560,12 @@ let tests =
                                         "impostor-go"
                                         { Defaults.button with
                                             Label = TextSource.Literal "Impostor go"
-                                            OnClick = Action.navigate "/impostor-route" }
+                                            OnClick = Some(Action.navigate "/impostor-route") }
                                     Fuaran.button
                                         "impostor-send"
                                         { Defaults.button with
                                             Label = TextSource.Literal "Impostor send"
-                                            OnClick = Action.dispatch (box "from the impostor") } ] }
+                                            OnClick = Some(Action.dispatch (box "from the impostor")) } ] }
 
                   let other = Recorder(fun s -> if s = scope then Some impostor else None)
                   let bubbled = ResizeArray<obj>()

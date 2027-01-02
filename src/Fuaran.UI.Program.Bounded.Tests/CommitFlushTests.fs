@@ -78,7 +78,7 @@ let private button (id: string) (action: Action<obj>) : Node<obj> =
         id
         { Defaults.button<obj> with
             Label = TextSource.Literal id
-            OnClick = action }
+            OnClick = Some(action) }
 
 let private root (children: Node<obj> list) : Node<obj> =
     Fuaran.dashboard

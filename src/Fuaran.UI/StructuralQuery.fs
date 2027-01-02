@@ -345,7 +345,9 @@ let private carriedOf (label: 'Msg -> string option) (action: Action<'Msg>) : Ca
 /// static walk sees exactly what the wire sees.
 let private actionsOf (label: 'Msg -> string option) (node: Node<'Msg>) : Carried list =
     match node.Kind with
-    | NodeKind.Button s -> carriedOf label s.OnClick
+    | NodeKind.Button s ->
+        (s.OnClick |> Option.map (carriedOf label) |> Option.defaultValue [])
+        @ (s.Menu |> List.collect (fun m -> carriedOf label m.Action))
     | NodeKind.Form s -> carriedOf label s.OnSubmit
     | NodeKind.Modal s ->
         match s.OnDismiss with

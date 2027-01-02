@@ -9,5 +9,5 @@ let build () : Node<Msg> =
     Fuaran.button
         "btn-reload"
         { Defaults.button<Msg> with
-            OnClick = Action.dispatch Reload
+            OnClick = Some(Action.dispatch Reload)
             Disabled = Some(binding.``static`` false) }

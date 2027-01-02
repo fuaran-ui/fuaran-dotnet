@@ -44,7 +44,7 @@ let private tree: Node<obj> =
                       "btn"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "Go"
-                          OnClick = Action.Navigate(TextSource.Literal "/about", NavigateTarget.Self) }
+                          OnClick = Some(Action.Navigate(TextSource.Literal "/about", NavigateTarget.Self)) }
                   : Node<obj>)
                   Fuaran.form
                       "frm"
@@ -178,7 +178,8 @@ let resumeTests =
                               [ Fuaran.button
                                     "btn"
                                     { Defaults.button<obj> with
-                                        OnClick = Action.Navigate(TextSource.Literal "/CHANGED", NavigateTarget.Self) } ] }
+                                        OnClick =
+                                            Some(Action.Navigate(TextSource.Literal "/CHANGED", NavigateTarget.Self)) } ] }
 
               Expect.notEqual (treeHash tree) (treeHash altered) "a changed tree → a changed hash"
           }
@@ -204,9 +205,11 @@ let resumeTests =
                       "btn"
                       { Defaults.button<obj> with
                           OnClick =
-                              Action.Navigate(
-                                  TextSource.Literal "/x</script><script>alert(1)</script>",
-                                  NavigateTarget.Self
+                              Some(
+                                  Action.Navigate(
+                                      TextSource.Literal "/x</script><script>alert(1)</script>",
+                                      NavigateTarget.Self
+                                  )
                               ) }
 
               let html = Resume.renderResumable BindingResolver.empty "m" "" [] evil
@@ -230,9 +233,11 @@ let resumeTests =
                                         { Defaults.button<obj> with
                                             Label = TextSource.Literal(sprintf "Action %d" i)
                                             OnClick =
-                                                Action.Navigate(
-                                                    TextSource.Literal(sprintf "/go/%d" i),
-                                                    NavigateTarget.Self
+                                                Some(
+                                                    Action.Navigate(
+                                                        TextSource.Literal(sprintf "/go/%d" i),
+                                                        NavigateTarget.Self
+                                                    )
                                                 ) } ] }
 
               let envBytes =
@@ -247,7 +252,7 @@ let resumeTests =
                   Fuaran.button
                       "btn"
                       { Defaults.button<obj> with
-                          OnClick = Action.Call("/api/save", Some id, None) }
+                          OnClick = Some(Action.Call("/api/save", Some id, None)) }
 
               let json = Resume.encodeEnvelope "m" "" [] withCall
               use doc = System.Text.Json.JsonDocument.Parse json

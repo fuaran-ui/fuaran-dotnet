@@ -296,23 +296,20 @@ let rec encodeAction (action: Action<'Msg>) : string =
 let private childrenOf (node: Node<obj>) : Node<obj> list =
     Fuaran.UI.NodeChildren.children Fuaran.UI.NodeChildren.Reach.kindHeld node
 
-/// The node's own directly-readable `Action`, if it is an event-bearing leaf.
-let private actionOf (node: Node<obj>) : Action<obj> option =
+/// The node's own directly-readable `Action` entries, if it is an event-bearing leaf.
+let private actionsOf (id: string) (node: Node<obj>) : (string * Action<obj>) list =
     match node.Kind with
-    | NodeKind.Button(spec) -> Some spec.OnClick
-    | NodeKind.Form(spec) -> Some spec.OnSubmit
-    | _ -> None
+    | NodeKind.Button(spec) ->
+        (spec.OnClick |> Option.map (fun a -> id, a) |> Option.toList)
+        @ (spec.Menu |> List.mapi (fun i m -> sprintf "%s:menu:%d" id i, m.Action))
+    | NodeKind.Form(spec) -> [ id, spec.OnSubmit ]
+    | _ -> []
 
 /// DFS collect every `(nodeId, Action)` for event-bearing nodes, in document
 /// order — the resume envelope's payload.
 let rec private collectActions (node: Node<obj>) : (string * Action<obj>) list =
     let id = node.Id
-
-    let here =
-        match actionOf node with
-        | Some a -> [ id, a ]
-        | None -> []
-
+    let here = actionsOf id node
     here @ (childrenOf node |> List.collect collectActions)
 
 // ─── Init-effect classifier (§4) ────────────────────────────────────────────

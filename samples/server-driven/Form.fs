@@ -145,5 +145,5 @@ let view (model: Model) : Node<obj> =
                       "apply-name"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "Apply name"
-                          OnClick = Action.CommitLocal "name" }
+                          OnClick = Some(Action.CommitLocal "name") }
                   savedCard model ] }

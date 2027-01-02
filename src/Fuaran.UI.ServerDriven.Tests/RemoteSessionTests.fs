@@ -61,22 +61,24 @@ let private exchangeView (model: ExchangeModel) : Node<ExchangeMsg> =
                 [ Fuaran.button
                       "inc"
                       { Defaults.button<ExchangeMsg> with
-                          OnClick = Action.Dispatch Increment }
+                          OnClick = Some(Action.Dispatch Increment) }
                   Fuaran.button
                       "copy"
                       { Defaults.button<ExchangeMsg> with
-                          OnClick = Action.WriteToClipboard(TextSource.Literal "hello") }
+                          OnClick = Some(Action.WriteToClipboard(TextSource.Literal "hello")) }
                   Fuaran.button
                       "inc-and-copy"
                       { Defaults.button<ExchangeMsg> with
                           OnClick =
-                              Action.Chain
-                                  [ Action.Dispatch Increment
-                                    Action.WriteToClipboard(TextSource.Literal $"copied:{model.Count + 1}") ] }
+                              Some(
+                                  Action.Chain
+                                      [ Action.Dispatch Increment
+                                        Action.WriteToClipboard(TextSource.Literal $"copied:{model.Count + 1}") ]
+                              ) }
                   Fuaran.button
                       "save-and-focus"
                       { Defaults.button<ExchangeMsg> with
-                          OnClick = Action.Chain [ Action.Dispatch Save; Action.Focus "inc" ] }
+                          OnClick = Some(Action.Chain [ Action.Dispatch Save; Action.Focus "inc" ]) }
                   Fuaran.form
                       "profile-form"
                       { Defaults.form<ExchangeMsg> with

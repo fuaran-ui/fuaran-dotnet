@@ -101,7 +101,7 @@ let private tree: Node<obj> =
                   Fuaran.button
                       "go"
                       { Defaults.button<obj> with
-                          OnClick = Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self) } ] }
+                          OnClick = Some(Action.Navigate(TextSource.Literal "/next", NavigateTarget.Self)) } ] }
 
 /// The tree's content address under the Phase 3159 canonical form (the pre-3159
 /// address was `sha256:fd89e424…daf4e87`; the pre-2300 address was

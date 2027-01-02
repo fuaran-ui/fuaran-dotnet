@@ -1,4 +1,4 @@
-﻿module Fuaran.UI.Tests.AffordanceInertness
+module Fuaran.UI.Tests.AffordanceInertness
 
 // Phase 1152 — `Action.Dispatch` carries the IDL's `inProcessOnly` marking, which
 // the generator renders as `[<Obsolete(…, false)>]`: FS0044 at every mention, and
@@ -179,7 +179,7 @@ let tests =
                       (NodeKind.Button(
                           { Defaults.button<Msg> with
                               Label = TextSource.Literal "Go"
-                              OnClick = Action.Chain [ Action.Dispatch NoOp ] }
+                              OnClick = Some(Action.Chain [ Action.Dispatch NoOp ]) }
                       ))
 
               let findings = AffordanceInertness.report button
@@ -213,10 +213,12 @@ let tests =
                           { Defaults.button<Msg> with
                               Label = TextSource.Literal "Go"
                               OnClick =
-                                  Action.Confirm(
-                                      TextSource.Literal "Sure?",
-                                      Action.Chain [],
-                                      Some(Action.Chain [ Action.Dispatch NoOp ])
+                                  Some(
+                                      Action.Confirm(
+                                          TextSource.Literal "Sure?",
+                                          Action.Chain [],
+                                          Some(Action.Chain [ Action.Dispatch NoOp ])
+                                      )
                                   ) }
                       ))
 
@@ -314,7 +316,7 @@ let tests =
                             (NodeKind.Button(
                                 { Defaults.button<Msg> with
                                     Label = TextSource.Literal "Save"
-                                    OnClick = Action.SetState("saved", Some(Fuaran.Core.JBool true), None) }
+                                    OnClick = Some(Action.SetState("saved", Some(Fuaran.Core.JBool true), None)) }
                             ))
                         node
                             "frm"

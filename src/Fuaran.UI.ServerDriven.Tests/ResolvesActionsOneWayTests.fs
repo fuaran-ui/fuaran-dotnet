@@ -116,7 +116,7 @@ let private navButton id route : Node<Msg> =
     Fuaran.button
         id
         { Defaults.button<Msg> with
-            OnClick = Action.Navigate(TextSource.Literal route, NavigateTarget.Self) }
+            OnClick = Some(Action.Navigate(TextSource.Literal route, NavigateTarget.Self)) }
 
 let private homeTree: Node<Msg> =
     Fuaran.dashboard
@@ -224,7 +224,7 @@ let tests =
                     Fuaran.button
                         "btn"
                         { Defaults.button<Msg> with
-                            OnClick = Action.Dispatch Bump },
+                            OnClick = Some(Action.Dispatch Bump) },
                     "change" ]
 
               for node, event in cases do

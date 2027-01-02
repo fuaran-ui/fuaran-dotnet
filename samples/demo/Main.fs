@@ -410,24 +410,28 @@ let private session3bShowcase (model: Model) : Node<Msg> =
                                     { Defaults.button<Msg> with
                                         Label = TextSource.Literal "Copy image"
                                         OnClick =
-                                            Action.Invoke(
-                                                RenderExport.CopyImageId,
-                                                [ ({ Addr = "node"
-                                                     Value = "showcase-chart" }
-                                                  : InvokeArg)
-                                                  ({ Addr = "scale"; Value = "2" }: InvokeArg) ]
+                                            Some(
+                                                Action.Invoke(
+                                                    RenderExport.CopyImageId,
+                                                    [ ({ Addr = "node"
+                                                         Value = "showcase-chart" }
+                                                      : InvokeArg)
+                                                      ({ Addr = "scale"; Value = "2" }: InvokeArg) ]
+                                                )
                                             ) }
                                 Fuaran.button
                                     "showcase-chart-save"
                                     { Defaults.button<Msg> with
                                         Label = TextSource.Literal "Save image"
                                         OnClick =
-                                            Action.Invoke(
-                                                RenderExport.SaveImageId,
-                                                [ ({ Addr = "node"
-                                                     Value = "showcase-chart" }
-                                                  : InvokeArg)
-                                                  ({ Addr = "scale"; Value = "2" }: InvokeArg) ]
+                                            Some(
+                                                Action.Invoke(
+                                                    RenderExport.SaveImageId,
+                                                    [ ({ Addr = "node"
+                                                         Value = "showcase-chart" }
+                                                      : InvokeArg)
+                                                      ({ Addr = "scale"; Value = "2" }: InvokeArg) ]
+                                                )
                                             ) } ] }
 
                   // Table (static, non-bound)

@@ -120,7 +120,7 @@ let tests =
                       (NodeKind.Button(
                           { Defaults.button<Msg> with
                               Label = TextSource.Literal "Fetch"
-                              OnClick = Action.Call("/api/x", Some(fun (_: obj) -> NoOp), None) }
+                              OnClick = Some(Action.Call("/api/x", Some(fun (_: obj) -> NoOp), None)) }
                       ))
 
               let findings =
@@ -165,10 +165,12 @@ let tests =
                           { Defaults.button<Msg> with
                               Label = TextSource.Literal "Fetch"
                               OnClick =
-                                  Action.Confirm(
-                                      TextSource.Literal "Fetch now?",
-                                      Action.Call("/api/x", Some(fun (_: obj) -> NoOp), None),
-                                      None
+                                  Some(
+                                      Action.Confirm(
+                                          TextSource.Literal "Fetch now?",
+                                          Action.Call("/api/x", Some(fun (_: obj) -> NoOp), None),
+                                          None
+                                      )
                                   ) }
                       ))
 
@@ -239,7 +241,7 @@ let tests =
                       (NodeKind.Button(
                           { Defaults.button<Msg> with
                               Label = TextSource.Literal "Fetch"
-                              OnClick = Action.Call("/api/x", None, Some(CallResultTarget.State "x")) }
+                              OnClick = Some(Action.Call("/api/x", None, Some(CallResultTarget.State "x"))) }
                       ))
 
               // A FileUpload's onSelect is HostOnlyByDesign — silent.

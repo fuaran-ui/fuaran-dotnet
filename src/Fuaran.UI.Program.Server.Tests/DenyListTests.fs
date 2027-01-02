@@ -47,7 +47,7 @@ let private tree: Node<obj> =
                       "call"
                       { Defaults.button<obj> with
                           Label = TextSource.Literal "call"
-                          OnClick = Action.Call(Endpoint, None, None) } ] }
+                          OnClick = Some(Action.Call(Endpoint, None, None)) } ] }
 
 let private store: ServerStore = { Tree = tree; Bindings = empty }
 

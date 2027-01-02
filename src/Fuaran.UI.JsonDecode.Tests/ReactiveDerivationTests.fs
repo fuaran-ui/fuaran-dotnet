@@ -194,7 +194,7 @@ let setStateValueFromTests =
               let n = roundTrips "SetState.valueFrom" wire
 
               match n.Kind with
-              | NodeKind.Button { OnClick = Action.SetState("chosen-id", None, Some(Binding.Selection _)) } -> ()
+              | NodeKind.Button { OnClick = Some(Action.SetState("chosen-id", None, Some(Binding.Selection _))) } -> ()
               | other -> failtestf "expected SetState with a Selection valueFrom, got %A" other
           }
 
@@ -203,7 +203,7 @@ let setStateValueFromTests =
               let n = roundTrips "SetState.value" wire
 
               match n.Kind with
-              | NodeKind.Button { OnClick = Action.SetState("open", Some(JBool true), None) } -> ()
+              | NodeKind.Button { OnClick = Some(Action.SetState("open", Some(JBool true), None)) } -> ()
               | other -> failtestf "expected a literal SetState, got %A" other
           }
 

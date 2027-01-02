@@ -485,7 +485,7 @@ let buttonPlainCompact: Node<obj> =
           (NodeKind.Button(
               { Defaults.button with
                   Label = TextSource.Literal "View methodology"
-                  OnClick = Action.Navigate(TextSource.Literal "/methodology", NavigateTarget.Self) }
+                  OnClick = Some(Action.Navigate(TextSource.Literal "/methodology", NavigateTarget.Self)) }
           ))
           None with
         Style =
@@ -493,6 +493,85 @@ let buttonPlainCompact: Node<obj> =
                 { defaultStyle with
                     Appearance = Appearance.Plain
                     Weight = StyleWeight.Compact } }
+
+/// Phase 3341 (D118) — compact secondary action menu and split-button on `ButtonSpec.Menu`:
+/// covers a split primary+chevron `Button` (`OnClick = Some _` + `Menu` items carrying `icon`,
+/// `disabled`, and `Critical` tone), an enabled pure action-menu `Button` (`OnClick = None`),
+/// and a state-disabled pure action-menu `Button`.
+[<NodeFixture "Input/Button (Phase 3341 — split primary+chevron button and pure action-menu button)">]
+let buttonSplitMenu: Node<obj> =
+    let splitRun: Node<obj> =
+        { node
+              "split-run"
+              (NodeKind.Button(
+                  { Defaults.button with
+                      Label = TextSource.Literal "Run report"
+                      Icon = Some "play"
+                      OnClick = Some(Action.Notify("run", JStr "default"))
+                      Menu =
+                          [ { Defaults.buttonMenuItem with
+                                Label = TextSource.Literal "Schedule daily"
+                                Action = Action.Notify("run", JStr "daily")
+                                Icon = Some "clock" }
+                            { Defaults.buttonMenuItem with
+                                Label = TextSource.Literal "Export snapshot"
+                                Action = Action.Notify("export", JStr "csv")
+                                Disabled = true }
+                            { Defaults.buttonMenuItem with
+                                Label = TextSource.Literal "Delete draft"
+                                Action = Action.Notify("delete", JStr "draft")
+                                Icon = Some "trash"
+                                Tone = ToneVariant.Critical } ] }
+              ))
+              None with
+            Style =
+                Some
+                    { defaultStyle with
+                        Tone = ToneVariant.Brand
+                        Appearance = Appearance.Solid } }
+
+    let menuMore: Node<obj> =
+        node
+            "menu-more"
+            (NodeKind.Button(
+                { Defaults.button with
+                    Label = TextSource.Literal "More actions"
+                    OnClick = None
+                    Menu =
+                        [ { Defaults.buttonMenuItem with
+                              Label = TextSource.Literal "Unlock actions"
+                              Action = Action.SetState("menuLocked", Some(JBool false), None)
+                              Icon = Some "unlock" }
+                          { Defaults.buttonMenuItem with
+                              Label = TextSource.Literal "Archive"
+                              Action = Action.Notify("archive", JStr "archive")
+                              Tone = ToneVariant.Subdued } ] }
+            ))
+            None
+
+    let menuLocked: Node<obj> =
+        node
+            "menu-locked"
+            (NodeKind.Button(
+                { Defaults.button with
+                    Label = TextSource.Literal "Locked actions"
+                    OnClick = None
+                    Disabled = Some(Binding.State("menuLocked", Some true))
+                    Menu =
+                        [ { Defaults.buttonMenuItem with
+                              Label = TextSource.Literal "Reset"
+                              Action = Action.Notify("reset", JStr "reset")
+                              Tone = ToneVariant.Warning } ] }
+            ))
+            None
+
+    node
+        "button-split-menu-1"
+        (NodeKind.Box(
+            { Defaults.box with
+                Children = [ splitRun; menuMore; menuLocked ] }
+        ))
+        None
 
 [<NodeFixture "Display/Badge">]
 let badge: Node<obj> =
@@ -3733,7 +3812,7 @@ let button: Node<obj> =
           (NodeKind.Button(
               { Defaults.button with
                   Label = TextSource.Literal "Refresh"
-                  OnClick = placeholderChain
+                  OnClick = Some(placeholderChain)
                   Icon = Some "refresh"
                   // Phase 129: bound disabled-state — the canonical
                   // "disabled while a calc is in flight" shape.
@@ -3760,9 +3839,11 @@ let buttonClipboard: Node<obj> =
             { Defaults.button with
                 Label = TextSource.Literal "Copy share link"
                 OnClick =
-                    Action.Chain
-                        [ Action.WriteToClipboard(TextSource.Literal "https://example.com/share/abc123")
-                          Action.Dispatch(box "ClipboardCopied") ] }
+                    Some(
+                        Action.Chain
+                            [ Action.WriteToClipboard(TextSource.Literal "https://example.com/share/abc123")
+                              Action.Dispatch(box "ClipboardCopied") ]
+                    ) }
         ))
         None
 
@@ -3782,7 +3863,7 @@ let buttonClipboardBound: Node<obj> =
         (NodeKind.Button(
             { Defaults.button with
                 Label = TextSource.Literal "Copy the current share link"
-                OnClick = Action.WriteToClipboard(TextSource.Bound(Binding.State("shareUrl", None))) }
+                OnClick = Some(Action.WriteToClipboard(TextSource.Bound(Binding.State("shareUrl", None)))) }
         ))
         None
 
@@ -3807,9 +3888,11 @@ let actionNavigateBound: Node<obj> =
             { Defaults.button with
                 Label = TextSource.Literal "Open the selected order"
                 OnClick =
-                    Action.Navigate(
-                        TextSource.Bound(Binding.Selection("orders-grid", (fun _ -> ""), None, Some "id")),
-                        NavigateTarget.Self
+                    Some(
+                        Action.Navigate(
+                            TextSource.Bound(Binding.Selection("orders-grid", (fun _ -> ""), None, Some "id")),
+                            NavigateTarget.Self
+                        )
                     ) }
         ))
         None
@@ -3829,7 +3912,7 @@ let actionNavigateTarget: Node<obj> =
         (NodeKind.Button(
             { Defaults.button with
                 Label = TextSource.Literal "Read the documentation"
-                OnClick = Action.Navigate(TextSource.Literal "/docs/orders", NavigateTarget.Blank) }
+                OnClick = Some(Action.Navigate(TextSource.Literal "/docs/orders", NavigateTarget.Blank)) }
         ))
         None
 
@@ -3851,10 +3934,12 @@ let actionConfirm: Node<obj> =
             { Defaults.button with
                 Label = TextSource.Literal "Delete"
                 OnClick =
-                    Action.Confirm(
-                        TextSource.Bound(Binding.Selection("orders-grid", (fun _ -> ""), None, Some "reference")),
-                        Action.Call("/orders/delete", None, Some(CallResultTarget.State "delete-result")),
-                        None
+                    Some(
+                        Action.Confirm(
+                            TextSource.Bound(Binding.Selection("orders-grid", (fun _ -> ""), None, Some "reference")),
+                            Action.Call("/orders/delete", None, Some(CallResultTarget.State "delete-result")),
+                            None
+                        )
                     ) }
         ))
         None
@@ -3880,12 +3965,14 @@ let actionConfirmCancel: Node<obj> =
             { Defaults.button with
                 Label = TextSource.Literal "Discard changes"
                 OnClick =
-                    Action.Confirm(
-                        TextSource.Literal "Discard your unsaved changes?",
-                        Action.Chain
-                            [ Action.SetState("draft", Some(JStr ""), None)
-                              Action.Notify("discarded", JStr "draft") ],
-                        Some(Action.SetState("banner", Some(JStr "Your changes are still here."), None))
+                    Some(
+                        Action.Confirm(
+                            TextSource.Literal "Discard your unsaved changes?",
+                            Action.Chain
+                                [ Action.SetState("draft", Some(JStr ""), None)
+                                  Action.Notify("discarded", JStr "draft") ],
+                            Some(Action.SetState("banner", Some(JStr "Your changes are still here."), None))
+                        )
                     ) }
         ))
         None
@@ -3907,7 +3994,8 @@ let actionFocus: Node<obj> =
         (NodeKind.Button(
             { Defaults.button with
                 Label = TextSource.Literal "Clear search"
-                OnClick = Action.Chain [ Action.SetState("search", Some(JStr ""), None); Action.Focus "search-field" ] }
+                OnClick =
+                    Some(Action.Chain [ Action.SetState("search", Some(JStr ""), None); Action.Focus "search-field" ]) }
         ))
         None
 
@@ -3926,15 +4014,17 @@ let actionRequire: Node<obj> =
             { Defaults.button with
                 Label = TextSource.Literal "Submit order"
                 OnClick =
-                    Action.Chain
-                        [ Action.Require(Binding.State("form.valid", None))
-                          Action.Choose(
-                              Binding.State("order.express", Some(JBool false)),
-                              Action.SetState("shipping", Some(JStr "express"), None),
-                              None,
-                              None
-                          )
-                          Action.Call("/orders/submit", None, Some(CallResultTarget.State "submit-result")) ] }
+                    Some(
+                        Action.Chain
+                            [ Action.Require(Binding.State("form.valid", None))
+                              Action.Choose(
+                                  Binding.State("order.express", Some(JBool false)),
+                                  Action.SetState("shipping", Some(JStr "express"), None),
+                                  None,
+                                  None
+                              )
+                              Action.Call("/orders/submit", None, Some(CallResultTarget.State "submit-result")) ]
+                    ) }
         ))
         None
 
@@ -3951,11 +4041,13 @@ let actionChoose: Node<obj> =
             { Defaults.button with
                 Label = TextSource.Literal "Toggle details"
                 OnClick =
-                    Action.Choose(
-                        Binding.State("details.open", Some(JBool false)),
-                        Action.SetState("details.open", Some(JBool false), None),
-                        Some(Action.SetState("details.open", Some(JBool true), None)),
-                        Some(Binding.State("details.open", None))
+                    Some(
+                        Action.Choose(
+                            Binding.State("details.open", Some(JBool false)),
+                            Action.SetState("details.open", Some(JBool false), None),
+                            Some(Action.SetState("details.open", Some(JBool true), None)),
+                            Some(Binding.State("details.open", None))
+                        )
                     ) }
         ))
         None
@@ -3994,10 +4086,12 @@ let buttonJsonPayloads: Node<obj> =
               { Defaults.button with
                   Label = TextSource.Literal "Fire the JSON-payload actions"
                   OnClick =
-                      Action.Chain
-                          [ Action.Notify("audit.channel", awkward)
-                            Action.SetState("draft", Some(awkward), None)
-                            Action.AiTool("summarise", awkward) ] }
+                      Some(
+                          Action.Chain
+                              [ Action.Notify("audit.channel", awkward)
+                                Action.SetState("draft", Some(awkward), None)
+                                Action.AiTool("summarise", awkward) ]
+                      ) }
           ))
           None with
         Style =
@@ -4021,11 +4115,13 @@ let buttonReadFile: Node<obj> =
               { Defaults.button with
                   Label = TextSource.Literal "Load workbook"
                   OnClick =
-                      Action.ReadFileBody(
-                          "workbook-upload:0",
-                          None,
-                          FileReadEncoding.Base64,
-                          Some(fun _ -> box "WorkbookLoaded")
+                      Some(
+                          Action.ReadFileBody(
+                              "workbook-upload:0",
+                              None,
+                              FileReadEncoding.Base64,
+                              Some(fun _ -> box "WorkbookLoaded")
+                          )
                       ) }
           ))
           None with
@@ -4048,7 +4144,7 @@ let callInto: Node<obj> =
             (NodeKind.Button(
                 { Defaults.button with
                     Label = TextSource.Literal "Refresh (closure)"
-                    OnClick = Action.Call("/api/refresh", Some(fun _ -> placeholderChain), None) }
+                    OnClick = Some(Action.Call("/api/refresh", Some(fun _ -> placeholderChain), None)) }
             ))
             None
 
@@ -4058,7 +4154,7 @@ let callInto: Node<obj> =
               (NodeKind.Button(
                   { Defaults.button with
                       Label = TextSource.Literal "Fetch total"
-                      OnClick = Action.Call("/api/total", None, Some(CallResultTarget.State "total")) }
+                      OnClick = Some(Action.Call("/api/total", None, Some(CallResultTarget.State "total"))) }
               ))
               None with
             Style =
@@ -4083,7 +4179,7 @@ let callInto: Node<obj> =
               (NodeKind.Button(
                   { Defaults.button with
                       Label = TextSource.Literal "Fetch orders"
-                      OnClick = Action.Call("/api/orders", None, Some(CallResultTarget.Query "orders")) }
+                      OnClick = Some(Action.Call("/api/orders", None, Some(CallResultTarget.Query "orders"))) }
               ))
               None with
             Style =
@@ -4140,7 +4236,7 @@ let buttonInvoke: Node<obj> =
               { Defaults.button with
                   Label = TextSource.Literal "Run model"
                   // qualified — `Action.Invoke` alone resolves to `System.Action.Invoke`.
-                  OnClick = Fuaran.UI.Types.Action.Invoke("model.score", [ { Addr = "rows"; Value = "all" } ]) }
+                  OnClick = Some(Fuaran.UI.Types.Action.Invoke("model.score", [ { Addr = "rows"; Value = "all" } ])) }
           ))
           None with
         Style =
@@ -9451,7 +9547,7 @@ let opEditNodeCommitLocal: TreeOp<obj> =
         NodeKind.Button(
             { Defaults.button with
                 Label = TextSource.Literal "Apply"
-                OnClick = Action.CommitLocal "salary-input" }
+                OnClick = Some(Action.CommitLocal "salary-input") }
         )
     )
 
@@ -9973,7 +10069,7 @@ let buttonSetStateValueFrom: Node<obj> =
         (NodeKind.Button(
             { Defaults.button with
                 Label = TextSource.Literal "Track this order"
-                OnClick = Action.SetState("chosen-id", None, Some selectedId) }
+                OnClick = Some(Action.SetState("chosen-id", None, Some selectedId)) }
         ))
         None
 
@@ -10001,7 +10097,7 @@ let buttonPrint: Node<obj> =
         (NodeKind.Button(
             { Defaults.button with
                 Label = TextSource.Literal "Print this invoice"
-                OnClick = Action.Chain [ Action.Print; Action.Notify("printed", JStr "invoice") ] }
+                OnClick = Some(Action.Chain [ Action.Print; Action.Notify("printed", JStr "invoice") ]) }
         ))
         None
 
@@ -10251,7 +10347,7 @@ let a11yButtonNamed: Node<obj> =
         (NodeKind.Button(
             { Defaults.button with
                 Label = TextSource.Literal "Refresh"
-                OnClick = placeholderChain
+                OnClick = Some(placeholderChain)
                 Icon = Some "refresh" }
         ))
         (Some
@@ -10415,7 +10511,7 @@ let tooltipButton: Node<obj> =
           (NodeKind.Button(
               { Defaults.button with
                   Label = TextSource.Literal "Rebuild index"
-                  OnClick = Action.Notify("rebuild", Fuaran.Core.JObj []) }
+                  OnClick = Some(Action.Notify("rebuild", Fuaran.Core.JObj [])) }
           ))
           None with
         Style =
@@ -10469,7 +10565,7 @@ let tooltipIconButton: Node<obj> =
                             (NodeKind.Button(
                                 { Defaults.button with
                                     Label = TextSource.Literal ""
-                                    OnClick = Action.Notify("export", Fuaran.Core.JObj [])
+                                    OnClick = Some(Action.Notify("export", Fuaran.Core.JObj []))
                                     Icon = Some "download" }
                             ))
                             (Some

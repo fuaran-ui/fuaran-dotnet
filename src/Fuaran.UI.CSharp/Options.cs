@@ -269,6 +269,25 @@ public sealed record TextOptions
 
 // ─── Input ──────────────────────────────────────────────────────────────────
 
+/// <summary>One secondary action item in <see cref="ButtonOptions.Menu"/> (Phase 3341, D118).</summary>
+public sealed record ButtonMenuItemOptions
+{
+    /// <summary>Required non-empty visible and accessible item label.</summary>
+    public required Text Label { get; init; }
+
+    /// <summary>The action dispatched through default-deny <c>CanDispatch</c> when activated.</summary>
+    public FuaranAction? Action { get; init; }
+
+    /// <summary>Optional non-empty leading icon identifier.</summary>
+    public string? Icon { get; init; }
+
+    /// <summary>Whether this individual menu item is disabled (omitted on the wire at <c>false</c>).</summary>
+    public bool Disabled { get; init; }
+
+    /// <summary>Semantic tone styling for the menu item (omitted on the wire at <c>Tone.Default</c>).</summary>
+    public Tone Tone { get; init; } = Tone.Default;
+}
+
 /// <summary>Options for <see cref="Fuaran.Button"/>.</summary>
 public sealed record ButtonOptions
 {
@@ -282,10 +301,14 @@ public sealed record ButtonOptions
     public string? Icon { get; init; }
 
     /// <summary>
-    /// What the button raises when clicked (Phase 1153). Unset is an empty chain —
-    /// a button that renders and raises nothing, which is the shape this veneer
-    /// authored before the <see cref="FuaranAction"/> vocabulary existed and is
-    /// therefore byte-unchanged for an author who does not set it.
+    /// What the button raises when clicked (Phase 1153). When <see cref="Menu"/> is
+    /// empty or unset, unset <c>OnClick</c> defaults to <see cref="FuaranAction.Empty"/>
+    /// (preserving pre-3341 single-button wire bytes). When <see cref="Menu"/> is
+    /// non-empty, unset <c>OnClick</c> omits <c>onClick</c> (pure action-menu button)
+    /// and a present <c>OnClick</c> produces a split primary-plus-chevron button.
     /// </summary>
     public FuaranAction? OnClick { get; init; }
+
+    /// <summary>Optional bounded secondary action items (at most 32 items; Phase 3341, D118).</summary>
+    public System.Collections.Generic.IReadOnlyList<ButtonMenuItemOptions>? Menu { get; init; }
 }

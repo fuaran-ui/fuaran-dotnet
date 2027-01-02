@@ -106,6 +106,24 @@ let inline button (variantClass: string) : string =
 let inline buttonUnwired (variantClass: string) : string =
     "fuaran-button fuaran-button-" + variantClass + " fuaran-button-unwired"
 
+/// Tone suffix for `ButtonMenuItem` (`""` at `Default`, else lowercase tone token).
+let menuItemToneSuffix (tone: ToneVariant) : string =
+    match tone with
+    | ToneVariant.Default -> ""
+    | ToneVariant.Subdued -> "subdued"
+    | ToneVariant.Brand -> "brand"
+    | ToneVariant.Success -> "success"
+    | ToneVariant.Warning -> "warning"
+    | ToneVariant.Critical -> "critical"
+    | ToneVariant.Info -> "info"
+
+/// `fuaran-button-menu-item` or `fuaran-button-menu-item fuaran-button-menu-item-<tone>`.
+let inline buttonMenuItem (toneSuffix: string) : string =
+    if toneSuffix = "" then
+        "fuaran-button-menu-item"
+    else
+        "fuaran-button-menu-item fuaran-button-menu-item-" + toneSuffix
+
 /// `fuaran-filter fuaran-filter-<kindClass>`.
 let inline filter (kindClass: string) : string =
     "fuaran-filter fuaran-filter-" + kindClass
@@ -394,6 +412,33 @@ module Class =
 
     [<Literal>]
     let ButtonIcon = "fuaran-button-icon"
+
+    [<Literal>]
+    let ButtonMenu = "fuaran-button-menu"
+
+    [<Literal>]
+    let ButtonMenuChevron = "fuaran-button-menu-chevron"
+
+    [<Literal>]
+    let ButtonMenuDisabled = "fuaran-button-menu-disabled"
+
+    [<Literal>]
+    let ButtonMenuItem = "fuaran-button-menu-item"
+
+    [<Literal>]
+    let ButtonMenuList = "fuaran-button-menu-list"
+
+    [<Literal>]
+    let ButtonMenuTrigger = "fuaran-button-menu-trigger"
+
+    [<Literal>]
+    let ButtonSplit = "fuaran-button-split"
+
+    [<Literal>]
+    let ButtonSplitPrimary = "fuaran-button-split-primary"
+
+    [<Literal>]
+    let ButtonSplitTrigger = "fuaran-button-split-trigger"
 
     [<Literal>]
     let CalloutBody = "fuaran-callout-body"

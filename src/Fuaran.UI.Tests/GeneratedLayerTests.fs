@@ -917,6 +917,13 @@ let generatedLayerTests =
                     "reject-3180-slider-step-nonpositive.json"
                     "reject-action-print-with-payload.json"
                     "reject-box-masonry-nonpositive-cols.json"
+                    // Phase 3341 (D118) — non-blank ButtonMenuItem label/icon, non-empty menu when
+                    // onClick is omitted, and MaxButtonMenuItems = 32 (§21.13) are policy invariants;
+                    // the structural IDL decoder checks wire shapes only.
+                    "reject-button-menu-blank-icon.json"
+                    "reject-button-menu-blank-label.json"
+                    "reject-button-menu-empty-without-onclick.json"
+                    "reject-button-menu-over-cap.json"
                     "reject-chart-annotation-date-unparseable.json"
                     "reject-chart-annotation-nonfinite.json"
                     "reject-chart-annotation-range-unordered.json"

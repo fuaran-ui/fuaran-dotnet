@@ -81,15 +81,46 @@ Friend Module CoreMapping
             New Csharp.TextOptions With {.Id = Attr(el, "id"), .Text = AsText(MarkdownText(el))})
 
         ' ── Input ─────────────────────────────────────────────────────────────
-        d("Button") = Function(el) Csharp.Fuaran.Button(
-            New Csharp.ButtonOptions With {
-                .Id = Attr(el, "id"),
-                .Label = AsText(Attr(el, "label"))})
+        d("Button") = AddressOf ReadButton
         d("Toggle") = Function(el) Csharp.Fuaran.Toggle(
             New Csharp.ToggleOptions With {
                 .Id = Attr(el, "id"),
                 .Label = AsText(Attr(el, "label"))})
     End Sub
+
+    Private Function ReadButton(el As XElement) As Csharp.FuaranNode
+        Dim menuEls = ChildElements(el, "MenuItem").ToList()
+        If menuEls.Count = 0 Then
+            Return Csharp.Fuaran.Button(
+                New Csharp.ButtonOptions With {
+                    .Id = Attr(el, "id"),
+                    .Label = AsText(Attr(el, "label"))})
+        End If
+
+        Dim items = New List(Of Csharp.ButtonMenuItemOptions)()
+        For Each m In menuEls
+            Dim act As Csharp.FuaranAction = Csharp.FuaranAction.Chain()
+            If HasAttr(m, "navigate") Then
+                act = Csharp.FuaranAction.Navigate(Attr(m, "navigate"))
+            ElseIf HasAttr(m, "notify-channel") Then
+                act = Csharp.FuaranAction.Notify(Attr(m, "notify-channel"), Csharp.Payload.Object())
+            End If
+            items.Add(New Csharp.ButtonMenuItemOptions With {
+                .Label = AsText(Attr(m, "label")),
+                .Action = act,
+                .Icon = OptStr(m, "icon"),
+                .Disabled = AttrBool(m, "disabled"),
+                .Tone = AsEnum(Of Csharp.Tone)(m, "tone", Csharp.Tone.Default)})
+        Next
+
+        Dim isSplit = AttrBool(el, "split")
+        Return Csharp.Fuaran.Button(
+            New Csharp.ButtonOptions With {
+                .Id = Attr(el, "id"),
+                .Label = AsText(Attr(el, "label")),
+                .OnClick = If(isSplit, Csharp.FuaranAction.Chain(), Nothing),
+                .Menu = items})
+    End Function
 
     ''' <summary>Markdown source is either a `text` attribute or the element's inner text.</summary>
     Private Function MarkdownText(el As XElement) As String

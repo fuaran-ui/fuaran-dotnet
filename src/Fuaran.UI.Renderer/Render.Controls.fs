@@ -317,53 +317,60 @@ module private FieldRules =
 
 let renderButton
     (ctx: IRenderCtx<'Msg>)
+    (parentNodeId: string)
     (style: SemanticStyle)
     (spec: ButtonSpec<'Msg>)
     // Phase 951 — the node's a11y projection, emitted on the `<button>` itself.
     (semanticAttrs: (string * string) list)
     : RenderedElement =
-    // Phase 2290 — the markup is `ElementPlan.InputPlan.button`, shared with
-    // the server. The UNWIRED cue (ruling R1) is this renderer's runtime
-    // decoration, applied here and never served: a button whose action reaches
-    // Call / Notify / Navigate / SetState / AiTool / Invoke takes the unwired
-    // class, and — unless the author's tooltip already speaks — a title naming
-    // the substrate it routes through. It helps the operator see which buttons
-    // rely on substrate vs pure Elmish; dispatching still works.
-    let plan = ElementPlan.InputPlan.button ctx.Sources style spec semanticAttrs
+    let variant = Css.buttonVariant style.Appearance style.Tone
+    let primaryUnwired = spec.OnClick |> Option.exists containsUnwiredAction
 
-    let decorated =
-        match plan with
-        | ElementPlan.Plan.Element element when containsUnwiredAction spec.OnClick ->
-            let unwiredClass = Css.buttonUnwired (Css.buttonVariant style.Appearance style.Tone)
+    if List.isEmpty spec.Menu then
+        let plan = ElementPlan.InputPlan.button ctx.Sources style spec semanticAttrs
 
-            let hasTitle =
-                element.Props
-                |> List.exists (function
-                    | ElementPlan.Prop.Attr("title", _) -> true
-                    | _ -> false)
+        let decorated =
+            match plan with
+            | ElementPlan.Plan.Element element when primaryUnwired ->
+                let unwiredClass = Css.buttonUnwired variant
 
-            ElementPlan.Plan.Element
-                { element with
-                    Props =
-                        (element.Props
-                         |> List.map (function
-                             | ElementPlan.Prop.Attr("class", _) -> ElementPlan.Prop.Attr("class", unwiredClass)
-                             | p -> p))
-                        @ (if hasTitle then
-                               []
-                           else
-                               [ ElementPlan.Prop.Attr(
-                                     "title",
-                                     "This action routes through the IFuaranRuntime substrate (Action.Call/Notify/Navigate/SetState/AiTool)."
-                                 ) ]) }
-        | other -> other
+                let hasTitle =
+                    element.Props
+                    |> List.exists (function
+                        | ElementPlan.Prop.Attr("title", _) -> true
+                        | _ -> false)
 
-    Emit.planWith
-        (fun point _ ->
-            match point with
-            | ElementPlan.Attach.ButtonClick -> [ prop.onClick (fun _ -> runAction ctx spec.OnClick) ]
-            | _ -> [])
-        decorated
+                ElementPlan.Plan.Element
+                    { element with
+                        Props =
+                            (element.Props
+                             |> List.map (function
+                                 | ElementPlan.Prop.Attr("class", _) -> ElementPlan.Prop.Attr("class", unwiredClass)
+                                 | p -> p))
+                            @ (if hasTitle then
+                                   []
+                               else
+                                   [ ElementPlan.Prop.Attr(
+                                         "title",
+                                         "This action routes through the IFuaranRuntime substrate (Action.Call/Notify/Navigate/SetState/AiTool)."
+                                     ) ]) }
+            | other -> other
+
+        Emit.planWith
+            (fun point _ ->
+                match point, spec.OnClick with
+                | ElementPlan.Attach.ButtonClick, Some action -> [ prop.onClick (fun _ -> runAction ctx action) ]
+                | _ -> [])
+            decorated
+    else
+        ButtonMenuControl.renderFromSpec
+            ctx.Sources
+            (runAction ctx)
+            containsUnwiredAction
+            parentNodeId
+            variant
+            spec
+            semanticAttrs
 
 let renderToggle (ctx: IRenderCtx<'Msg>) (spec: ToggleSpec<'Msg>) : RenderedElement =
     let isDisabled =
