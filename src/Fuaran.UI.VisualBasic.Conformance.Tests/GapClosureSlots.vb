@@ -245,6 +245,14 @@ Module GapClosureSlots
                 vbInteractiveSplit.Contains("""minWeight"":0.2") AndAlso
                 vbInteractiveSplit.Contains("""maxWeight"":0.8"), vbInteractiveSplit)
 
+        Dim vbWeightedSplit = FuaranXml.Encode(
+            <SplitPanel id="sp-weighted" weight="0.35">
+                <Text id="lw" text="L"/>
+                <Text id="rw" text="R"/>
+            </SplitPanel>)
+        h.Check("3342: VB <SplitPanel weight='0.35'> encodes numeric split ratio without Weight trait collision",
+                vbWeightedSplit.Contains("""weight"":0.35"), vbWeightedSplit)
+
     End Sub
 
 End Module

@@ -144,8 +144,12 @@ Public Module FuaranXml
         Dim tone = OptEnum(Of Csharp.Tone)(el, "tone")
         If tone IsNot Nothing Then result = result.WithTone(tone.Value)
 
-        Dim weight = OptEnum(Of Csharp.Weight)(el, "weight")
-        If weight IsNot Nothing Then result = result.WithWeight(weight.Value)
+        ' On <SplitPanel>, `weight` is the pane split ratio (SplitPanelSpec.weight),
+        ' already consumed by LayoutMapping, not the universal Weight density trait.
+        If Not String.Equals(el.Name.LocalName, "SplitPanel", StringComparison.Ordinal) Then
+            Dim weight = OptEnum(Of Csharp.Weight)(el, "weight")
+            If weight IsNot Nothing Then result = result.WithWeight(weight.Value)
+        End If
 
         Dim emphasis = OptEnum(Of Csharp.Emphasis)(el, "emphasis")
         If emphasis IsNot Nothing Then result = result.WithEmphasis(emphasis.Value)
