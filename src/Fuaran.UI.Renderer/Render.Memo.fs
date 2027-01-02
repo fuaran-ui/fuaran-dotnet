@@ -1114,3 +1114,68 @@ let trackStreamingOps
     (policy: MarkdownStreamingPolicy)
     : MarkdownStreamingPolicy =
     ops |> Seq.fold (fun p op -> trackStreamingOp op p) policy
+
+type internal ScopedRenderCtx<'Msg>(inner: IRenderCtx<'Msg>, themeScope: Map<string, string>) =
+    let rewrap (next: IRenderCtx<'Msg>) : IRenderCtx<'Msg> =
+        if Map.isEmpty themeScope then
+            next
+        else
+            ScopedRenderCtx(next, themeScope) :> IRenderCtx<'Msg>
+
+    interface IRenderCtx<'Msg> with
+        member _.Sources = inner.Sources
+        member _.Runtime = inner.Runtime
+        member _.VisAdapter = inner.VisAdapter
+        member _.Dispatch = inner.Dispatch
+        member _.TelemetrySink = inner.TelemetrySink
+        member _.InErrorBoundary = inner.InErrorBoundary
+        member _.Fragments = inner.Fragments
+        member _.ExpandingFragments = inner.ExpandingFragments
+        member _.SessionContext = inner.SessionContext
+        member _.ActionSink = inner.ActionSink
+        member _.CurrentNodeId = inner.CurrentNodeId
+        member _.UploadSink = inner.UploadSink
+        member _.Policy = inner.Policy
+        member _.SubtreeMemo = inner.SubtreeMemo
+        member _.ChartProvenance = inner.ChartProvenance
+        member _.ChartLayout = inner.ChartLayout
+        member _.WithInErrorBoundary(flag) = rewrap (inner.WithInErrorBoundary flag)
+
+        member _.WithExpandingFragment(fid) =
+            rewrap (inner.WithExpandingFragment fid)
+
+        member _.WithSources(s) = rewrap (inner.WithSources s)
+        member _.WithCurrentNodeId(nid) = rewrap (inner.WithCurrentNodeId nid)
+        member _.ActiveThemeScope = themeScope
+
+        member _.WithThemeScope(s) =
+            if Map.isEmpty s then
+                inner
+            else
+                ScopedRenderCtx(inner, s) :> IRenderCtx<'Msg>
+
+        member _.UnwrapBase() = inner.UnwrapBase()
+
+type GuestPolicyResolution =
+    { Granted: bool
+      GuestRuntime: Runtime.IFuaranRuntime
+      GuestDispatch: obj -> unit }
+
+type PreparedGuestMount =
+    { GuestNode: Node<obj>
+      GuestKeys: Fuaran.UI.BindingWalk.ReactiveKeys
+      RebuildScopedSources: unit -> BindingResolver.BindingSources
+      GuestCtx: IRenderCtx<obj> }
+
+type GuestMountHooks<'Msg> =
+    { ResolvePolicy:
+        string
+            -> string list
+            -> GuestChannel
+            -> ChannelDirection
+            -> Runtime.IFuaranRuntime
+            -> (obj -> unit)
+            -> GuestPolicyResolution
+      ResolveTheme: string -> Node<obj> option -> Map<string, string> -> Theme.GuestThemeResolution
+      PrepareGuest:
+          IRenderCtx<'Msg> -> string -> Node<obj> -> Runtime.IFuaranRuntime -> (obj -> unit) -> PreparedGuestMount }

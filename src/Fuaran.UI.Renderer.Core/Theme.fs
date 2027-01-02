@@ -951,13 +951,33 @@ let toCssVariables (theme: Theme) : (string * string) list =
 /// `:root` value rather than fall back to it. Last, `<` and `>` are written as
 /// CSS escapes, so the `<style>` element cannot be ended from inside it even by
 /// a slot added later without the token floor.
+/// Phase 3343 — derive the `--fuaran-root-*` anchor custom-property name for a
+/// `--fuaran-*` theme token so mount boundaries re-anchoring via
+/// `var(--fuaran-root-<suffix>, <default>)` follow custom host `:root` themes.
+let rootAnchorVarName (name: string) : string =
+    if
+        not (System.String.IsNullOrEmpty name)
+        && Fuaran.UI.EmissionGrammar.isFuaranCustomPropertyName name
+    then
+        System.String.Concat("--", "fuaran", "-root-", name.Substring 9)
+    else
+        name
+
 let toCss (theme: Theme) : string =
-    let lines =
+    let validPairs =
         toCssVariables theme
         |> List.filter (fun (_, value) -> value <> Fuaran.UI.EmissionGrammar.cssRefusalValue)
-        |> List.map (fun (name, value) -> sprintf "  %s: %s;" name value)
 
-    (String.concat "\n" ([ ":root {" ] @ lines @ [ "}" ])).Replace("<", "\\3c ").Replace(">", "\\3e ")
+    let lines =
+        validPairs |> List.map (fun (name, value) -> sprintf "  %s: %s;" name value)
+
+    let anchorLines =
+        validPairs
+        |> List.map (fun (name, value) -> sprintf "  %s: %s;" (rootAnchorVarName name) value)
+
+    (String.concat "\n" ([ ":root {" ] @ lines @ [ "}"; ":root {" ] @ anchorLines @ [ "}" ]))
+        .Replace("<", "\\3c ")
+        .Replace(">", "\\3e ")
 
 // ─── Theme JSON round-trip ─────────────────────────────────────────────────
 //
@@ -2168,3 +2188,108 @@ let scopeBox (theme: Theme) (node: Fuaran.UI.Types.Node<'Msg>) : Fuaran.UI.Types
             && Fuaran.UI.EmissionGrammar.isSafeThemeScopeValue v)
 
     Fuaran.UI.Fuaran.withThemeScope validPairs node
+
+let private validThemeMap (theme: Theme) : Map<string, string> =
+    toCssVariables theme
+    |> List.filter (fun (k, v) ->
+        v <> Fuaran.UI.EmissionGrammar.cssRefusalValue
+        && Fuaran.UI.EmissionGrammar.isFuaranCustomPropertyName k
+        && Fuaran.UI.EmissionGrammar.isSafeThemeScopeValue v)
+    |> Map.ofList
+
+let private defaultCssVariableMap = lazy (validThemeMap Fuaran.UI.Defaults.theme)
+
+/// Phase 3343 — merge validated inner `Box.ThemeScope` declarations over an
+/// outer lexical theme scope (inner keys override outer keys).
+let mergeThemeScope (outer: Map<string, string>) (innerDecls: (string * string) list) : Map<string, string> =
+    innerDecls |> List.fold (fun acc (k, v) -> Map.add k v acc) outer
+
+/// Phase 3343 — deterministic sorted `(property, value)` declarations for an
+/// active lexical `Box.ThemeScope` map. Empty when no scope is active.
+let themeScopeDeclarations (scope: Map<string, string>) : (string * string) list =
+    if Map.isEmpty scope then [] else Map.toList scope
+
+/// Phase 3343 — compute deterministic `--fuaran-*` re-anchor declarations for
+/// an isolated `Mount` boundary.
+///
+/// - When `guestTheme = Some gt`, emits the guest's validated theme tokens plus
+///   `initial` for any extra ancestor `activeThemeScope` custom property outside
+///   the guest theme.
+/// - When `guestTheme = None` and `activeThemeScope` is empty, returns `[]` so
+///   standalone mounts emit unchanged markup.
+/// - When `guestTheme = None` and `activeThemeScope` is non-empty, re-anchors
+///   every active key to `rootTheme` (when supplied), else `var(--fuaran-root-*,
+///   <default>)` for the 191 typed tokens, else `initial` for arbitrary
+///   extension `--fuaran-*` tokens.
+let mountBoundaryReanchorDeclarations
+    (guestTheme: Theme option)
+    (rootTheme: Theme option)
+    (activeThemeScope: Map<string, string>)
+    : (string * string) list =
+    match guestTheme with
+    | Some gt ->
+        let guestMap = validThemeMap gt
+
+        let clearedAncestors =
+            activeThemeScope
+            |> Map.fold
+                (fun acc k _ ->
+                    if Map.containsKey k acc then
+                        acc
+                    else
+                        Map.add k "initial" acc)
+                guestMap
+
+        Map.toList clearedAncestors
+    | None when Map.isEmpty activeThemeScope -> []
+    | None ->
+        let rootMap = rootTheme |> Option.map validThemeMap |> Option.defaultValue Map.empty
+        let defaults = defaultCssVariableMap.Value
+
+        activeThemeScope
+        |> Map.toList
+        |> List.map (fun (k, _) ->
+            match Map.tryFind k rootMap with
+            | Some rootVal -> k, rootVal
+            | None ->
+                match Map.tryFind k defaults with
+                | Some defaultVal -> k, sprintf "var(%s, %s)" (rootAnchorVarName k) defaultVal
+                | None -> k, "initial")
+
+/// Per-mount CSS `--fuaran-*` theme-scope isolation policy (Phase 3343).
+[<RequireQualifiedAccess>]
+type GuestThemePolicy =
+    /// Default: isolate the mounted guest from ancestor `Box.ThemeScope` overrides,
+    /// re-anchoring `--fuaran-*` tokens to the host/root baseline.
+    | Isolate
+    /// Re-anchor the mounted guest to an explicit guest `Theme`.
+    | UseTheme of Theme
+    /// Opt-in: emit `data-fuaran-theme-inherit="true"` and allow ancestor
+    /// `Box.ThemeScope` custom properties to cascade into the guest subtree.
+    | Inherit
+
+/// Resolved mount boundary theme-isolation state (Phase 3343).
+type GuestThemeResolution =
+    { InheritTheme: bool
+      ReanchorDecls: (string * string) list
+      GuestScope: Map<string, string> }
+
+/// Resolve a `GuestThemePolicy` against the enclosing lexical `activeThemeScope`.
+let resolveGuestThemePolicy
+    (policy: GuestThemePolicy)
+    (rootTheme: Theme option)
+    (activeThemeScope: Map<string, string>)
+    : GuestThemeResolution =
+    match policy with
+    | GuestThemePolicy.Inherit ->
+        { InheritTheme = true
+          ReanchorDecls = []
+          GuestScope = activeThemeScope }
+    | GuestThemePolicy.UseTheme gt ->
+        { InheritTheme = false
+          ReanchorDecls = mountBoundaryReanchorDeclarations (Some gt) rootTheme activeThemeScope
+          GuestScope = Map.empty }
+    | GuestThemePolicy.Isolate ->
+        { InheritTheme = false
+          ReanchorDecls = mountBoundaryReanchorDeclarations None rootTheme activeThemeScope
+          GuestScope = Map.empty }

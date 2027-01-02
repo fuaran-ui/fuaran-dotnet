@@ -116,7 +116,27 @@ let private styleBearingCorpus: (string * Node<obj>) list =
           { Defaults.box with
               Layout = BoxLayout.Auto
               Children = [ leaf "h" ]
-              ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#114488" ]) } ]
+              ThemeScope = Some(Map.ofList [ "--fuaran-color-primary", "#114488" ]) }
+
+      "Box (themeScope > Mount + Modal)",
+      Fuaran.box
+          "ts2"
+          { Defaults.box with
+              Layout = BoxLayout.Auto
+              Children =
+                  [ Fuaran.mount
+                        "ts2-mnt"
+                        { ScopeId = "guest-csp"
+                          Inputs = None
+                          Channel = Fuaran.guestOutChannel
+                          Capabilities = []
+                          OnBubble = None }
+                    Fuaran.modal
+                        "ts2-dlg"
+                        { Defaults.modal with
+                            Open = Binding.Static(Some true)
+                            Children = [ leaf "ts2-body" ] } ]
+              ThemeScope = Some(Map.ofList [ "--fuaran-surface-bg", "#111827"; "--fuaran-color-primary", "#114488" ]) } ]
 
 /// The whole corpus as one document, which is also the case that exercises the
 /// collector's deduplication and its walk order.

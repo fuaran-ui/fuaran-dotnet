@@ -439,6 +439,23 @@ before and after) and the sheet was not restamped. It still cost the four-copy s
 the BYTES moved: `CssCheck` compares bytes, and §1.5d's restamp is a second, independent trigger
 rather than the only one.
 
+### 1.5h Mount theme-scope boundary isolation and portalled-overlay inheritance (Phase 3343)
+
+Container-scoped `Box.themeScope` declarations (Phase 3179) emit validated `--fuaran-*` CSS custom properties onto a `Box` container. Because CSS custom properties inherit down the DOM tree and detach when an overlay is portalled out of its lexical container, two coupled rules govern isolation boundaries and overlays across all five hosts:
+
+1. **Mount boundary reset and re-anchor (`.fuaran-mount-boundary`, `.fuaran-mount-placeholder`):**
+   - `fuaran-mechanics.css` establishes `isolation: isolate;` on `.fuaran-mount-boundary` so host and guest stacking contexts do not interleave.
+   - `fuaran-reference-skin.css` re-anchors all 191 typed `--fuaran-*` theme tokens on `.fuaran-mount-boundary:not([data-fuaran-theme-inherit="true"]), .fuaran-mount-placeholder:not([data-fuaran-theme-inherit="true"])` to `var(--fuaran-root-<suffix>, <reference-default>)`, while `Theme.toCss` emits matching `--fuaran-root-<suffix>` anchor declarations on `:root`. A host using either the packaged stylesheet or a custom root `Theme` therefore re-anchors unconsenting guests to the host root baseline rather than leaking an ancestor `Box.themeScope`.
+   - When an ancestor `Box.themeScope` is active during rendering (or a guest declares its own `Theme`), client and server renderers emit deterministic re-anchor declarations onto the mount boundary (routing through CSP slot `"theme"` under `CspMode.Strict`): guest theme values when a guest `Theme` is declared, host root baseline (`var(--fuaran-root-*, default)` or the active root `Theme` value) for typed tokens, and `initial` for arbitrary non-`:root` `--fuaran-*` extension tokens so custom properties never silently cascade into the guest subtree.
+   - Standalone `Mount` nodes with no enclosing `Box.themeScope` and no explicit guest `Theme` emit no extra inline style or CSP class; existing markup stays unchanged.
+   - Opt-in inheritance is explicit per host seam (`Render.installGuestThemePolicy` returning `GuestThemePolicy.Inherit` in .NET, or `GuestSeam.inheritTheme` in TypeScript), which emits `data-fuaran-theme-inherit="true"` on `.fuaran-mount-boundary`, suppresses the re-anchor reset, and lets the enclosing lexical `themeScope` flow into the guest subtree.
+
+2. **Lexical `Box.themeScope` propagation onto `Modal` and `Popover` overlays:**
+   - Every host renderer tracks the merged lexical `Box.themeScope` map down the render walk (inner `Box.themeScope` overrides outer keys; an isolating `Mount` boundary clears the host scope for the guest subtree).
+   - When a `Modal` (`Modality = Modal`) or `Popover` (`Modality = Popover`) renders inside a non-empty lexical `Box.themeScope`, the renderer forwards the merged sorted `--fuaran-*` declarations onto the overlay root (`.fuaran-modal-overlay` or `.fuaran-popover`), routed through CSP slot `"theme"` under `CspMode.Strict`.
+   - When an overlay is portalled out of its lexical DOM ancestor (for example via `overlayPortalContainer={document.body}` on `<FuaranRenderer>`), carrying the forwarded `--fuaran-*` declarations directly on the overlay root preserves its enclosing `Box.themeScope` tokens even when mounted under `document.body`.
+   - Overlays rendered outside any `Box.themeScope` emit no extra style attribute or CSP class.
+
 ### 1.6 Interaction state matrix & 5-layer runtime state cascade
 
 The static tone palette (`7 × 6 = 42` vars) is paired with **70 tone-state variables** (`7 tones × 10 slots`: `hover-bg`, `active-bg`, `hover-fg`, `active-fg`, `focus-border`, `hover-solid-bg`, `active-solid-bg`, `disabled-bg`, `disabled-fg`, `disabled-border`), **3 `:root` focus-ring globals** (`color`, `width`, `offset`; `--fuaran-focus-ring-style` stays in §1.4b), and **3 selection tokens** (`--fuaran-selection-{bg,fg,indicator}`), giving consumers static hex overrides across idle, hover, focus, active, selected, invalid, and disabled states without `color-mix()` browser drift.

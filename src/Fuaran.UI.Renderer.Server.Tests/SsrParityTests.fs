@@ -2206,4 +2206,111 @@ let themeScopeAndEmbedHtmlSsrTests =
 
               let html = Render.renderWith Registry.empty BindingResolver.empty box
               Expect.stringContains html "--fuaran-border-width:2px" "Theme.scopeBox propagates overridden Theme token"
+          }
+
+          test
+              "Phase 3343 — Mount inside Box.themeScope re-anchors typed and arbitrary tokens while standalone Mount stays unchanged" {
+              let mkMount (id: string) (scopeId: string) =
+                  Fuaran.mount
+                      id
+                      { ScopeId = scopeId
+                        Inputs = None
+                        Channel = Fuaran.guestOutChannel
+                        Capabilities = []
+                        OnBubble = None }
+
+              let standalone = mkMount "m-standalone" "guest-a"
+              let standaloneHtml = Render.render BindingResolver.empty standalone
+
+              Expect.isFalse
+                  (standaloneHtml.Contains("style="))
+                  "standalone Mount without enclosing Box.themeScope emits no inline style"
+
+              let scoped =
+                  Fuaran.section "scoped-host" [ mkMount "m-scoped" "guest-b" ]
+                  |> Fuaran.withThemeScope [ "--fuaran-surface-bg", "#111827"; "--fuaran-color-primary", "#0f766e" ]
+
+              let html = Render.render BindingResolver.empty scoped
+              let mountIdx = html.IndexOf("fuaran-mount-boundary")
+              Expect.isGreaterThan mountIdx 0 "mount boundary rendered"
+              let mountSlice = html.Substring mountIdx
+
+              Expect.stringContains
+                  mountSlice
+                  "--fuaran-color-primary:initial"
+                  "arbitrary ancestor custom property resets to initial at mount boundary"
+
+              Expect.stringContains
+                  mountSlice
+                  "--fuaran-surface-bg:var(--fuaran-root-surface-bg, #ffffff)"
+                  "typed ancestor token re-anchors via --fuaran-root-* fallback at mount boundary"
+          }
+
+          test
+              "Phase 3343 — Modal and Popover inside nested Box.themeScope forward merged lexical tokens onto overlay root" {
+              let mkMount (id: string) (scopeId: string) =
+                  Fuaran.mount
+                      id
+                      { ScopeId = scopeId
+                        Inputs = None
+                        Channel = Fuaran.guestOutChannel
+                        Capabilities = []
+                        OnBubble = None }
+
+              let modalNode =
+                  Fuaran.modal
+                      "dlg-1"
+                      { Defaults.modal with
+                          Open = Binding.Static(Some true)
+                          Heading = Some(TextSource.Literal "Confirm")
+                          Children = [ Fuaran.markdown "t1" "Body" ] }
+
+              let popoverNode =
+                  Fuaran.modal
+                      "pop-1"
+                      { Defaults.modal with
+                          Open = Binding.Static(Some true)
+                          Modality = ModalityKind.Popover
+                          Anchor = Some "btn-1"
+                          Children = [ Fuaran.markdown "t2" "Hint" ] }
+
+              let tree =
+                  Fuaran.section
+                      "outer-scope"
+                      [ Fuaran.section "inner-scope" [ modalNode; popoverNode ]
+                        |> Fuaran.withThemeScope [ "--fuaran-color-primary", "#be123c" ] ]
+                  |> Fuaran.withThemeScope [ "--fuaran-surface-bg", "#111827"; "--fuaran-color-primary", "#0f766e" ]
+
+              let html = Render.render BindingResolver.empty tree
+              let modalIdx = html.IndexOf("fuaran-modal-overlay")
+              let popIdx = html.IndexOf("fuaran-popover\"")
+              Expect.isGreaterThan modalIdx 0 "modal overlay rendered"
+              Expect.isGreaterThan popIdx 0 "popover rendered"
+
+              let expectedStyle =
+                  "style=\"--fuaran-color-primary:#be123c;--fuaran-surface-bg:#111827\""
+
+              Expect.stringContains
+                  (html.Substring(modalIdx, 180))
+                  expectedStyle
+                  "modal overlay carries merged lexical themeScope"
+
+              Expect.stringContains
+                  (html.Substring(popIdx, 180))
+                  expectedStyle
+                  "popover root carries merged lexical themeScope"
+
+              // Strict CSP routes Box, Modal, Popover, and Mount themeScope with ZERO inline style attributes.
+              let strictTree =
+                  Fuaran.section "strict-outer" [ modalNode; popoverNode; mkMount "mnt-s" "guest-s" ]
+                  |> Fuaran.withThemeScope [ "--fuaran-surface-bg", "#111827"; "--fuaran-color-primary", "#0f766e" ]
+
+              let strictHtml = Render.renderStrict "nonce-3343" BindingResolver.empty strictTree
+              Expect.isFalse (strictHtml.Contains("style=\"")) "Strict CSP emits zero inline style attributes"
+              Expect.stringContains strictHtml "nonce=\"nonce-3343\"" "Strict CSP emits nonce-bearing style block"
+
+              Expect.stringContains
+                  strictHtml
+                  "--fuaran-surface-bg:var(--fuaran-root-surface-bg, #ffffff)"
+                  "Strict CSP collects mount re-anchor rule"
           } ]

@@ -323,7 +323,12 @@ let renderBox
                           runAction ctx kb.Action) ]
         | _ -> []
 
-    Emit.planWith attach (ElementPlan.LayoutPlan.box (planContext renderChild ctx parentNodeId) spec)
+    let childCtx =
+        match Sanitize.sanitizeThemeScope spec.ThemeScope |> fst with
+        | [] -> ctx
+        | pairs -> ctx.WithThemeScope(Theme.mergeThemeScope ctx.ActiveThemeScope pairs)
+
+    Emit.planWith attach (ElementPlan.LayoutPlan.box (planContext renderChild childCtx parentNodeId) spec)
 
 let renderSplitPanel
     (renderChild: ChildRenderer<'Msg>)
@@ -489,10 +494,10 @@ let renderModal
         | _ -> []
 
     if spec.Modality = ModalityKind.Popover then
-        // The popover's outer element is its positioning component (anchor
-        // placement, light dismiss — see `PopoverSurface.fs`), which writes
-        // the plan's outer attributes itself; the dialog surface is planned.
-        PopoverSurface.surface
+        PopoverSurface.surfaceForScope
+            ctx.Policy.Csp
+            parentNodeId
+            ctx.ActiveThemeScope
             {| className = Css.Class.Popover
                hidden = not (ElementPlan.LayoutPlan.modalOpen ctx.Sources spec)
                anchor = spec.Anchor
@@ -500,7 +505,7 @@ let renderModal
                onDismiss = dismiss
                children = [ Emit.planWith attach (ElementPlan.LayoutPlan.popoverDialog pc spec) ] |}
     else
-        Emit.planWith attach (ElementPlan.LayoutPlan.modalWith pc spec semanticAttrs)
+        Emit.planWith attach (ElementPlan.LayoutPlan.modalWithThemeScope pc spec semanticAttrs ctx.ActiveThemeScope)
 
 let renderScrollArea
     (renderChild: ChildRenderer<'Msg>)
@@ -1105,33 +1110,17 @@ let renderCustom
 
     renderedElement
 
-type GuestPolicyResolution =
-    { Granted: bool
-      GuestRuntime: Runtime.IFuaranRuntime
-      GuestDispatch: obj -> unit }
-
-type PreparedGuestMount =
-    { GuestNode: Node<obj>
-      GuestKeys: Fuaran.UI.BindingWalk.ReactiveKeys
-      RebuildScopedSources: unit -> BindingResolver.BindingSources
-      GuestCtx: IRenderCtx<obj> }
-
 let renderMount
-    (resolvePolicy:
-        string
-            -> string list
-            -> GuestChannel
-            -> ChannelDirection
-            -> Runtime.IFuaranRuntime
-            -> (obj -> unit)
-            -> GuestPolicyResolution)
-    (prepareGuest:
-        IRenderCtx<'Msg> -> string -> Node<obj> -> Runtime.IFuaranRuntime -> (obj -> unit) -> PreparedGuestMount)
+    (hooks: GuestMountHooks<'Msg>)
     (ctx: IRenderCtx<'Msg>)
+    (parentNodeId: string)
     (spec: MountSpec<'Msg>)
     : RenderedElement =
+    let guestOpt = ctx.Runtime.TryLoadGuest spec.ScopeId
+    let themeRes = hooks.ResolveTheme spec.ScopeId guestOpt ctx.ActiveThemeScope
+
     let boundaryChild =
-        match ctx.Runtime.TryLoadGuest spec.ScopeId, tryGetRenderGuestHook () with
+        match guestOpt, tryGetRenderGuestHook () with
         | Some guestTree, Some renderGuest ->
             let rawBubble (o: obj) =
                 match spec.OnBubble with
@@ -1145,7 +1134,13 @@ let renderMount
                     Direction = ChannelDirection.OutOnly }
 
             let policy =
-                resolvePolicy spec.ScopeId spec.Capabilities clampedChannel declaredDirection ctx.Runtime rawBubble
+                hooks.ResolvePolicy
+                    spec.ScopeId
+                    spec.Capabilities
+                    clampedChannel
+                    declaredDirection
+                    ctx.Runtime
+                    rawBubble
 
             if declaredDirection = ChannelDirection.TwoWay && not policy.Granted then
                 ctx.Runtime.Warn(
@@ -1155,7 +1150,7 @@ let renderMount
                 )
 
             let prepared =
-                prepareGuest ctx spec.ScopeId guestTree policy.GuestRuntime policy.GuestDispatch
+                hooks.PrepareGuest ctx spec.ScopeId guestTree policy.GuestRuntime policy.GuestDispatch
 
             renderMountedGuest
                 renderGuest
@@ -1163,10 +1158,19 @@ let renderMount
                 prepared.GuestNode
                 prepared.GuestKeys
                 prepared.RebuildScopedSources
-                prepared.GuestCtx
+                (prepared.GuestCtx.WithThemeScope themeRes.GuestScope)
         | _ -> Emit.plan (ElementPlan.StructuralPlan.mountPlaceholder spec.ScopeId)
 
-    Emit.plan (ElementPlan.StructuralPlan.mountBoundary spec.ScopeId (ElementPlan.Plan.Host boundaryChild))
+    Emit.plan (
+        ElementPlan.StructuralPlan.mountBoundaryWithTheme
+            ctx.Policy.Csp
+            None
+            parentNodeId
+            spec.ScopeId
+            themeRes.InheritTheme
+            themeRes.ReanchorDecls
+            (ElementPlan.Plan.Host boundaryChild)
+    )
 
 let renderUnknownPlaceholder (kind: string) (required: string option) : RenderedElement =
     let label =

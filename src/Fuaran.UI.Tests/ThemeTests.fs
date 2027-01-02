@@ -854,4 +854,164 @@ let tests =
               Expect.isFalse
                   (Regex.IsMatch(mechanicsStripped, @":root\b"))
                   "fuaran-mechanics.css must not declare :root"
+          }
+
+          test "Phase 3343 — Theme.toCss emits both 191 :root variables and 191 --fuaran-root-* anchor variables" {
+              let customTheme =
+                  { Defaults.theme with
+                      Surfaces =
+                          { Defaults.theme.Surfaces with
+                              SurfaceBg = ColorVar.Hex "#0f172a" } }
+
+              let css = Theme.toCss customTheme
+
+              Expect.stringContains css "--fuaran-surface-bg: #0f172a;" "emits custom :root surface-bg"
+              Expect.stringContains css "--fuaran-root-surface-bg: #0f172a;" "emits matching --fuaran-root-* anchor"
+
+              let rootBlocks = Regex.Matches(css, @":root\s*\{([\s\S]*?)\}")
+              Expect.equal rootBlocks.Count 2 "Theme.toCss emits two :root blocks (primary + root anchors)"
+
+              let anchorDecls =
+                  Regex.Matches(rootBlocks[1].Groups[1].Value, @"--fuaran-root-[a-z0-9-]+\s*:\s*[^;]+;")
+
+              Expect.equal anchorDecls.Count 191 "second :root block carries all 191 --fuaran-root-* anchor tokens"
+          }
+
+          test
+              "Phase 3343 — mountBoundaryReanchorDeclarations isolates typed and arbitrary tokens, supports guest theme, and stays empty when no scope is active" {
+              // Standalone mount with no enclosing Box.themeScope and no guest theme emits nothing.
+              Expect.isEmpty
+                  (Theme.mountBoundaryReanchorDeclarations None None Map.empty)
+                  "standalone mount emits zero re-anchor declarations"
+
+              let ancestorScope =
+                  Map.ofList [ "--fuaran-surface-bg", "#111827"; "--fuaran-color-primary", "#0f766e" ]
+
+              let isolated = Theme.mountBoundaryReanchorDeclarations None None ancestorScope
+
+              Expect.equal
+                  isolated
+                  [ "--fuaran-color-primary", "initial"
+                    "--fuaran-surface-bg", "var(--fuaran-root-surface-bg, #ffffff)" ]
+                  "typed token re-anchors to --fuaran-root-* fallback; arbitrary token resets to initial"
+
+              let customRoot =
+                  { Defaults.theme with
+                      Surfaces =
+                          { Defaults.theme.Surfaces with
+                              SurfaceBg = ColorVar.Hex "#0b1120" } }
+
+              let isolatedWithRoot =
+                  Theme.mountBoundaryReanchorDeclarations None (Some customRoot) ancestorScope
+
+              Expect.equal
+                  isolatedWithRoot
+                  [ "--fuaran-color-primary", "initial"; "--fuaran-surface-bg", "#0b1120" ]
+                  "explicit rootTheme supplies concrete root values for typed tokens"
+
+              let guestTheme =
+                  { Defaults.theme with
+                      Surfaces =
+                          { Defaults.theme.Surfaces with
+                              SurfaceBg = ColorVar.Hex "#fef3c7" } }
+
+              let withGuest =
+                  Theme.mountBoundaryReanchorDeclarations (Some guestTheme) None ancestorScope
+                  |> Map.ofList
+
+              Expect.equal
+                  (Map.tryFind "--fuaran-surface-bg" withGuest)
+                  (Some "#fef3c7")
+                  "guestTheme re-anchors typed tokens to the guest theme"
+
+              Expect.equal
+                  (Map.tryFind "--fuaran-color-primary" withGuest)
+                  (Some "initial")
+                  "ancestor custom tokens outside guestTheme still reset to initial"
+          }
+
+          test "Phase 3343 — resolveGuestThemePolicy handles Isolate, UseTheme, and Inherit opt-in" {
+              let scope = Map.ofList [ "--fuaran-surface-bg", "#111827" ]
+
+              let iso = Theme.resolveGuestThemePolicy Theme.GuestThemePolicy.Isolate None scope
+              Expect.isFalse iso.InheritTheme "Isolate does not opt into inheritance"
+              Expect.isEmpty iso.GuestScope "Isolate resets guest lexical scope"
+              Expect.isNonEmpty iso.ReanchorDecls "Isolate emits re-anchor declarations"
+
+              let inh = Theme.resolveGuestThemePolicy Theme.GuestThemePolicy.Inherit None scope
+              Expect.isTrue inh.InheritTheme "Inherit emits opt-in marker"
+              Expect.isEmpty inh.ReanchorDecls "Inherit suppresses re-anchor declarations"
+              Expect.equal inh.GuestScope scope "Inherit forwards enclosing lexical scope to guest overlays"
+          }
+
+          test
+              "Phase 3343 — ElementPlan modalWithThemeScope, popoverThemeStyle, and mountBoundaryWithTheme honour Permissive and Strict CSP" {
+              let scope =
+                  Theme.mergeThemeScope
+                      (Map.ofList [ "--fuaran-surface-bg", "#111827"; "--fuaran-color-primary", "#0f766e" ])
+                      [ "--fuaran-color-primary", "#be123c" ]
+
+              let modalSpec: ModalSpec<obj> =
+                  { Defaults.modal with
+                      Open = Binding.Static(Some true)
+                      Heading = Some(TextSource.Literal "Scoped Dialog") }
+
+              let permissivePc: ElementPlan.PlanContext<obj, string> =
+                  { Sources = BindingResolver.empty
+                    Csp = Csp.Permissive
+                    Collector = None
+                    Egress = Sanitize.denyNonLocalEgress
+                    NodeId = "m-1"
+                    Child = fun _ -> ElementPlan.Plan.Nothing }
+
+              let permissivePlan =
+                  ElementPlan.LayoutPlan.modalWithThemeScope permissivePc modalSpec [] scope
+
+              match permissivePlan with
+              | ElementPlan.Plan.Element el ->
+                  let styleDecls =
+                      el.Props
+                      |> List.collect (function
+                          | ElementPlan.Prop.Style pairs -> pairs
+                          | _ -> [])
+
+                  Expect.equal
+                      styleDecls
+                      [ "--fuaran-color-primary", "#be123c"; "--fuaran-surface-bg", "#111827" ]
+                      "inner Box.themeScope overrides outer and forwards sorted pairs onto overlay root"
+              | other -> failtestf "expected Plan.Element, got %A" other
+
+              let collector = Csp.StyleCollector()
+
+              let popClass, popDecls =
+                  ElementPlan.LayoutPlan.popoverThemeStyle (Csp.Strict "n1") (Some collector) "p-1" scope
+
+              Expect.stringStarts (popClass.Trim()) Csp.classRoot "Strict CSP emits generated class on popover"
+              Expect.isEmpty popDecls "Strict CSP emits zero inline declarations on popover"
+              Expect.isFalse collector.IsEmpty "Strict CSP collects popover theme rule"
+
+              let mountCollector = Csp.StyleCollector()
+              let mountReanchor = Theme.mountBoundaryReanchorDeclarations None None scope
+
+              let mountPlan =
+                  ElementPlan.StructuralPlan.mountBoundaryWithTheme
+                      (Csp.Strict "n1")
+                      (Some mountCollector)
+                      "mnt-1"
+                      "guest-a"
+                      false
+                      mountReanchor
+                      (ElementPlan.StructuralPlan.mountPlaceholder "guest-a")
+
+              match mountPlan with
+              | ElementPlan.Plan.Element el ->
+                  let hasStyleProp =
+                      el.Props
+                      |> List.exists (function
+                          | ElementPlan.Prop.Style _ -> true
+                          | _ -> false)
+
+                  Expect.isFalse hasStyleProp "Strict CSP mount boundary emits zero inline style props"
+                  Expect.isFalse mountCollector.IsEmpty "Strict CSP collects mount re-anchor rule"
+              | other -> failtestf "expected Plan.Element, got %A" other
           } ]

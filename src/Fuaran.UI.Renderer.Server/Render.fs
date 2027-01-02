@@ -154,7 +154,8 @@ type private Walk =
     { Depth: int
       InErrorBoundary: bool
       Expanding: Set<string>
-      Budget: FragmentExpansion.RenderBudget }
+      Budget: FragmentExpansion.RenderBudget
+      ThemeScope: Map<string, string> }
 
 [<RequireQualifiedAccess>]
 module private Walk =
@@ -162,7 +163,8 @@ module private Walk =
         { Depth = 1
           InErrorBoundary = false
           Expanding = Set.empty
-          Budget = FragmentExpansion.createBudget () }
+          Budget = FragmentExpansion.createBudget ()
+          ThemeScope = Map.empty }
 
     /// The same walk one level down.
     let deeper (walk: Walk) : Walk = { walk with Depth = walk.Depth + 1 }
@@ -239,7 +241,15 @@ and private renderKindPlan
     match kind with
     // Phase 2278 — the layout kinds are `ElementPlan.LayoutPlan` values,
     // emitted inert (the server binds no attachment point).
-    | NodeKind.Box spec -> ElementPlan.LayoutPlan.box (planContext walk ctx parentNodeId) spec
+    | NodeKind.Box spec ->
+        let childWalk =
+            match Sanitize.sanitizeThemeScope spec.ThemeScope |> fst with
+            | [] -> walk
+            | pairs ->
+                { walk with
+                    ThemeScope = Theme.mergeThemeScope walk.ThemeScope pairs }
+
+        ElementPlan.LayoutPlan.box (planContext childWalk ctx parentNodeId) spec
     | NodeKind.SplitPanel spec -> ElementPlan.LayoutPlan.splitPanel (planContext walk ctx parentNodeId) spec
     | NodeKind.Tabs spec ->
         ElementPlan.LayoutPlan.tabs
@@ -249,7 +259,12 @@ and private renderKindPlan
     | NodeKind.SummaryList spec -> ElementPlan.LayoutPlan.summaryList (planContext walk ctx parentNodeId) spec
     | NodeKind.Disclosure spec -> ElementPlan.LayoutPlan.disclosure (planContext walk ctx parentNodeId) spec
     | NodeKind.Stepper spec -> ElementPlan.LayoutPlan.stepper (planContext walk ctx parentNodeId) spec
-    | NodeKind.Modal spec -> ElementPlan.LayoutPlan.modalWith (planContext walk ctx parentNodeId) spec semanticAttrs
+    | NodeKind.Modal spec ->
+        ElementPlan.LayoutPlan.modalWithThemeScope
+            (planContext walk ctx parentNodeId)
+            spec
+            semanticAttrs
+            walk.ThemeScope
     | NodeKind.ScrollArea spec -> ElementPlan.LayoutPlan.scrollArea (planContext walk ctx parentNodeId) spec
     | NodeKind.Heading spec -> ElementPlan.DisplayPlan.heading ctx.Sources style spec
     | NodeKind.Markdown spec ->
@@ -533,7 +548,17 @@ and private renderKindPlan
                 (spec.ExposedNodeIds |> Option.defaultValue [])
         )
     | NodeKind.Mount spec ->
-        ElementPlan.StructuralPlan.mountBoundary spec.ScopeId (ElementPlan.StructuralPlan.mountPlaceholder spec.ScopeId)
+        let reanchorDecls =
+            Theme.mountBoundaryReanchorDeclarations None None walk.ThemeScope
+
+        ElementPlan.StructuralPlan.mountBoundaryWithTheme
+            ctx.Policy.Csp
+            (Some ctx.Styles)
+            parentNodeId
+            spec.ScopeId
+            false
+            reanchorDecls
+            (ElementPlan.StructuralPlan.mountPlaceholder spec.ScopeId)
 
 // ─── Custom escape hatch (Phase 141 — server registry seam) ─────────────────
 

@@ -128,6 +128,17 @@ type RenderContext<'Msg> =
         member this.WithCurrentNodeId(nid) =
             { this with CurrentNodeId = nid } :> RenderPrimitives.IRenderCtx<'Msg>
 
+        member _.ActiveThemeScope = Map.empty
+
+        member this.WithThemeScope(s) =
+            if Map.isEmpty s then
+                this :> RenderPrimitives.IRenderCtx<'Msg>
+            else
+                RenderMemo.ScopedRenderCtx(this :> RenderPrimitives.IRenderCtx<'Msg>, s)
+                :> RenderPrimitives.IRenderCtx<'Msg>
+
+        member this.UnwrapBase() = box this
+
 [<RequireQualifiedAccess>]
 module SubtreeMemo =
     type RenderEnv =
@@ -756,6 +767,30 @@ let private sourcesForGuest
     | None -> hostSources
 
 
+type GuestThemePolicy = Theme.GuestThemePolicy
+
+let mutable private guestThemePolicy: (string -> Node<obj> option -> GuestThemePolicy) option =
+    None
+
+let installGuestThemePolicy (policyOf: string -> Node<obj> option -> GuestThemePolicy) : unit =
+    guestThemePolicy <- Some policyOf
+
+let clearGuestThemePolicy () : unit = guestThemePolicy <- None
+
+let currentGuestThemePolicy () : (string -> Node<obj> option -> GuestThemePolicy) option = guestThemePolicy
+
+let private resolveGuestTheme
+    (scopeId: string)
+    (guestTree: Node<obj> option)
+    (activeThemeScope: Map<string, string>)
+    : Theme.GuestThemeResolution =
+    let policy =
+        match guestThemePolicy with
+        | Some f -> f scopeId guestTree
+        | None -> Theme.GuestThemePolicy.Isolate
+
+    Theme.resolveGuestThemePolicy policy None activeThemeScope
+
 let private resolveGuestMountPolicy
     (scopeId: string)
     (capabilities: string list)
@@ -763,7 +798,7 @@ let private resolveGuestMountPolicy
     (declaredDirection: ChannelDirection)
     (hostRuntime: Runtime.IFuaranRuntime)
     (rawBubble: obj -> unit)
-    : RenderLayout.GuestPolicyResolution =
+    : RenderMemo.GuestPolicyResolution =
     let clampedCtx: GuestSeamContext =
         { ScopeId = scopeId
           Capabilities = capabilities
@@ -803,7 +838,7 @@ let private prepareGuestMount
     (guestTree: Node<obj>)
     (guestRuntime: Runtime.IFuaranRuntime)
     (guestDispatch: obj -> unit)
-    : RenderLayout.PreparedGuestMount =
+    : RenderMemo.PreparedGuestMount =
     let guestSources = sourcesForGuest scopeId guestTree hostCtx.Sources
     let guestPrepared = RenderContext.prepare guestTree
 
@@ -858,7 +893,7 @@ let rec private renderKind
     (semanticAttrs: (string * string) list)
     : RenderedElement =
     let renderChild: RenderPrimitives.ChildRenderer<'Msg> =
-        fun iCtx child -> render (unbox<RenderContext<'Msg>> (box iCtx)) child
+        fun iCtx child -> renderCtx iCtx child
 
     match kind with
     | NodeKind.Box spec -> RenderLayout.renderBox renderChild ctx parentNodeId spec
@@ -906,7 +941,22 @@ let rec private renderKind
     | NodeKind.Custom customSpec -> RenderLayout.renderCustom renderChild ctx parentNodeId state kind customSpec
     | NodeKind.FragmentDecl _ -> RenderMemo.renderFragmentDecl ()
     | NodeKind.FragmentRef spec -> RenderMemo.renderFragmentRef renderChild ctx parentNodeId spec
-    | NodeKind.Mount spec -> RenderLayout.renderMount resolveGuestMountPolicy prepareGuestMount ctx spec
+    | NodeKind.Mount spec ->
+        let hooks: RenderMemo.GuestMountHooks<'Msg> =
+            { ResolvePolicy = resolveGuestMountPolicy
+              ResolveTheme = resolveGuestTheme
+              PrepareGuest = prepareGuestMount }
+
+        RenderLayout.renderMount hooks ctx parentNodeId spec
+
+and private renderCtx (iCtx: RenderPrimitives.IRenderCtx<'Msg>) (node: Node<'Msg>) : RenderedElement =
+    match RenderMemo.placeBoundary iCtx node with
+    | Some boundary -> boundary
+    | None ->
+        if Map.isEmpty iCtx.ActiveThemeScope then
+            renderMemoised (unbox<RenderContext<'Msg>> (iCtx.UnwrapBase())) node
+        else
+            fst (RenderMemo.renderUnmemoisedTrackedWith renderKind iCtx node)
 
 and render (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : RenderedElement =
     match RenderMemo.placeBoundary ctx node with
@@ -936,8 +986,7 @@ and private renderMemoised (ctx: RenderContext<'Msg>) (node: Node<'Msg>) : Rende
 
 do
     RenderMemo.installRenderGuestHook (
-        System.Func<RenderPrimitives.IRenderCtx<obj>, Node<obj>, RenderedElement>(fun iCtx n ->
-            render (unbox<RenderContext<obj>> (box iCtx)) n)
+        System.Func<RenderPrimitives.IRenderCtx<obj>, Node<obj>, RenderedElement>(fun iCtx n -> renderCtx iCtx n)
     )
 #if !FABLE_COMPILER
     ChartHost.ensureDefaultRegistered ()

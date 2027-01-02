@@ -1914,6 +1914,68 @@ module LayoutPlan =
                                   headingId
                           )) ])
 
+    let private themeScopeSite
+        (csp: Csp.CspMode)
+        (collector: Csp.StyleCollector option)
+        (nodeId: string)
+        (decls: (string * string) list)
+        : string * Prop list =
+        styleSite csp collector nodeId "theme" (Csp.Declarations.themeScope decls)
+
+    /// Phase 3343 — compute the CSP-compliant class suffix and inline style
+    /// declarations to forward an enclosing lexical `Box.ThemeScope` onto a
+    /// client `PopoverSurface` root element.
+    let popoverThemeStyle
+        (csp: Csp.CspMode)
+        (collector: Csp.StyleCollector option)
+        (nodeId: string)
+        (activeThemeScope: Map<string, string>)
+        : string * (string * string) list =
+        let decls = Theme.themeScopeDeclarations activeThemeScope
+
+        if List.isEmpty decls then
+            "", []
+        else
+            let siteClass, styleProps = themeScopeSite csp collector nodeId decls
+
+            let inlineDecls =
+                styleProps
+                |> List.collect (function
+                    | Prop.Style pairs -> pairs
+                    | _ -> [])
+
+            siteClass, inlineDecls
+
+    /// Phase 3343 — modal or popover plan that forwards any active lexical
+    /// `Box.ThemeScope` declarations onto the overlay root element (`.fuaran-modal-overlay`
+    /// or `.fuaran-popover`) via CSP slot `"theme"` so overlays preserve their
+    /// enclosing scope tokens even when portalled out of the lexical container.
+    let modalWithThemeScope
+        (pc: PlanContext<'Msg, 'E>)
+        (spec: ModalSpec<'Msg>)
+        (semanticAttrs: (string * string) list)
+        (activeThemeScope: Map<string, string>)
+        : Plan<'E> =
+        let basePlan = modalWith pc spec semanticAttrs
+        let decls = Theme.themeScopeDeclarations activeThemeScope
+
+        if List.isEmpty decls then
+            basePlan
+        else
+            let siteClass, styleProps = themeScopeSite pc.Csp pc.Collector pc.NodeId decls
+
+            match basePlan with
+            | Plan.Element el ->
+                let updatedProps =
+                    (el.Props
+                     |> List.map (function
+                         | Prop.Attr("class", cls) -> Prop.Attr("class", cls + siteClass)
+                         | p -> p))
+                    @ styleProps
+
+                Plan.Element { el with Props = updatedProps }
+            | other -> other
+
     /// A modal (overlay + dialog) or a popover (outer element + dialog surface).
     /// A closed one renders `hidden`. The client's popover outer element is its
     /// own positioning component, which writes the same attributes; it takes
@@ -4925,6 +4987,36 @@ module StructuralPlan =
             [ Prop.Attr("class", Css.Class.MountBoundary)
               Prop.Attr("data-fuaran-mount-scope", scopeId) ]
             (Content.Children [ child ])
+
+    /// Phase 3343 — a `Mount` boundary that enforces CSS `--fuaran-*` theme-scope
+    /// isolation (or opts into inheritance via `data-fuaran-theme-inherit="true"`),
+    /// routing any re-anchor / guest-theme declarations through CSP slot `"theme"`.
+    let mountBoundaryWithTheme
+        (csp: Csp.CspMode)
+        (collector: Csp.StyleCollector option)
+        (nodeId: string)
+        (scopeId: string)
+        (inheritTheme: bool)
+        (reanchorDecls: (string * string) list)
+        (child: Plan<'E>)
+        : Plan<'E> =
+        if not inheritTheme && List.isEmpty reanchorDecls then
+            mountBoundary scopeId child
+        else
+            let siteClass, styleProps =
+                if List.isEmpty reanchorDecls then
+                    "", []
+                else
+                    styleSite csp collector nodeId "theme" (Csp.Declarations.themeScope reanchorDecls)
+
+            Plan.element
+                "div"
+                ([ Prop.Attr("class", Css.Class.MountBoundary + siteClass)
+                   Prop.Attr("data-fuaran-mount-scope", scopeId)
+                   if inheritTheme then
+                       Prop.Attr("data-fuaran-theme-inherit", "true") ]
+                 @ styleProps)
+                (Content.Children [ child ])
 
     /// What a `Mount` shows when no guest loader is attached.
     let mountPlaceholder (scopeId: string) : Plan<'E> =

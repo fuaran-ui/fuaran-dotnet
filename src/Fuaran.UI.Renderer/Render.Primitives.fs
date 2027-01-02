@@ -34,6 +34,9 @@ type IRenderCtx<'Msg> =
     abstract WithExpandingFragment: FragmentId -> IRenderCtx<'Msg>
     abstract WithSources: BindingResolver.BindingSources -> IRenderCtx<'Msg>
     abstract WithCurrentNodeId: string option -> IRenderCtx<'Msg>
+    abstract ActiveThemeScope: Map<string, string>
+    abstract WithThemeScope: Map<string, string> -> IRenderCtx<'Msg>
+    abstract UnwrapBase: unit -> obj
 
 /// Recursive child-node renderer callback passed into child-bearing kind arms.
 type ChildRenderer<'Msg> = IRenderCtx<'Msg> -> Node<'Msg> -> RenderedElement

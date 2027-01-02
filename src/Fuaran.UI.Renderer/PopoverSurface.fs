@@ -191,7 +191,19 @@ type PopoverProps =
        onDismiss: unit -> unit
        children: RenderedElement list |}
 
-let private renderPopover (props: PopoverProps) : RenderedElement =
+/// Phase 3343 — additive popover surface props carrying forwarded lexical
+/// `Box.ThemeScope` CSS custom-property declarations (or a strict-CSP class
+/// suffix in `className`).
+type PopoverThemedProps =
+    {| className: string
+       hidden: bool
+       anchor: string option
+       dismissable: bool
+       onDismiss: unit -> unit
+       themeStyle: (string * string) list
+       children: RenderedElement list |}
+
+let private renderPopoverThemed (props: PopoverThemedProps) : RenderedElement =
     let surfaceRef = React.useElementRef ()
 
     let anchorId = props.anchor |> Option.defaultValue ""
@@ -248,10 +260,46 @@ let private renderPopover (props: PopoverProps) : RenderedElement =
           match props.anchor with
           | Some a -> prop.custom ("data-fuaran-popover-anchor", a)
           | None -> ()
+          if not (List.isEmpty props.themeStyle) then
+              prop.style (props.themeStyle |> List.map (fun (k, v) -> style.custom (k, v)))
           prop.children props.children ]
     )
 
 /// The public surface — `Render.fs` invokes this for a `Popover` modality and
 /// renders the plain overlay itself for a `Modal`.
 let surface (props: PopoverProps) : RenderedElement =
-    ReactInterop.createComponent (box renderPopover) (box props)
+    let themed: PopoverThemedProps =
+        {| className = props.className
+           hidden = props.hidden
+           anchor = props.anchor
+           dismissable = props.dismissable
+           onDismiss = props.onDismiss
+           themeStyle = []
+           children = props.children |}
+
+    ReactInterop.createComponent (box renderPopoverThemed) (box themed)
+
+/// Phase 3343 — additive popover surface entrypoint carrying forwarded lexical
+/// `Box.ThemeScope` declarations.
+let surfaceWithTheme (props: PopoverThemedProps) : RenderedElement =
+    ReactInterop.createComponent (box renderPopoverThemed) (box props)
+
+/// Phase 3343 — build a popover surface applying CSP-compliant forwarded
+/// lexical `Box.ThemeScope` declarations from `activeThemeScope`.
+let surfaceForScope
+    (csp: Csp.CspMode)
+    (nodeId: string)
+    (activeThemeScope: Map<string, string>)
+    (props: PopoverProps)
+    : RenderedElement =
+    let themeClass, themeStyle =
+        ElementPlan.LayoutPlan.popoverThemeStyle csp None nodeId activeThemeScope
+
+    surfaceWithTheme
+        {| className = props.className + themeClass
+           hidden = props.hidden
+           anchor = props.anchor
+           dismissable = props.dismissable
+           onDismiss = props.onDismiss
+           themeStyle = themeStyle
+           children = props.children |}

@@ -555,8 +555,6 @@ let private declaredAbsences: (string * Absence) list =
       "fuaran-filter-toggle", BareHook "the filter twin of the form toggle; same posture"
       "fuaran-file-upload-input", BareHook "native file-input chrome, deliberately not restyled"
       "fuaran-island", BareHook "hydration boundary, zero-paint by construction — a rule here would shift layout"
-      "fuaran-mount-boundary",
-      BareHook "isolation boundary marker; the guest's own subtree carries its scoped classes inside it"
       "fuaran-custom-wrapper",
       BareHook
           "wraps a HOST-registered custom renderer. Deliberately bare for the reason the custom-placeholder \
@@ -1423,4 +1421,44 @@ let tests =
                       (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData actual))
                       (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData expected))
                       (sprintf "%s must stay byte-identical to fuaran-mechanics.css" tsMechPath)
+          }
+
+          test
+              "Phase 3343 — mount-boundary isolation rule in mechanics and 191-token re-anchor rule in skin/reference CSS" {
+              let strippedMech =
+                  Regex.Replace(File.ReadAllText mechanicsCssPath, @"/\*[\s\S]*?\*/", "")
+
+              let strippedSkin =
+                  Regex.Replace(File.ReadAllText skinCssPath, @"/\*[\s\S]*?\*/", "")
+
+              let strippedRef = strippedCss ()
+
+              Expect.isTrue
+                  (Regex.IsMatch(strippedMech, @"\.fuaran-mount-boundary\s*\{[^}]*isolation\s*:\s*isolate\s*;"))
+                  "fuaran-mechanics.css must declare .fuaran-mount-boundary { isolation: isolate; }"
+
+              let mountRulePattern =
+                  @"\.fuaran-mount-boundary:not\(\[data-fuaran-theme-inherit=""true""\]\)\s*,\s*\.fuaran-mount-placeholder:not\(\[data-fuaran-theme-inherit=""true""\]\)\s*\{([\s\S]*?)\}"
+
+              let skinMatch = Regex.Match(strippedSkin, mountRulePattern)
+              let refMatch = Regex.Match(strippedRef, mountRulePattern)
+
+              Expect.isTrue
+                  skinMatch.Success
+                  "fuaran-reference-skin.css must declare the unconsenting mount-boundary re-anchor rule"
+
+              Expect.isTrue
+                  refMatch.Success
+                  "fuaran-reference.css must carry the concatenated mount-boundary re-anchor rule"
+
+              let decls =
+                  Regex.Matches(
+                      skinMatch.Groups[1].Value,
+                      @"(--fuaran-[a-z0-9-]+)\s*:\s*var\(--fuaran-root-([a-z0-9-]+)\s*,\s*([^;]+)\);"
+                  )
+
+              Expect.equal
+                  decls.Count
+                  191
+                  "mount-boundary re-anchor rule must reset all 191 typed --fuaran-* tokens via --fuaran-root-* anchors"
           } ]
